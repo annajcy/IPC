@@ -1,0 +1,10 @@
+shapes input 1
+input/tetMeshes/block_6x6x6.msh 0 1.4 0  0 0 0  1 1 1  DBC -0.01 -0.01 -0.01  0.01 1.21 1.21  0 0 0  0 0 0
+
+time 5 0.01
+
+density 1000
+stiffness 1e5 0.4
+energy NH
+
+selfFric 0

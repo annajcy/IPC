@@ -17,27 +17,7 @@ endif()
 message(STATUS "Third-party: creating target 'amgcl::amgcl'")
 
 function(amgcl_import_target)
-    macro(ignore_package NAME VERSION_NUM)
-        include(CMakePackageConfigHelpers)
-        file(WRITE ${CMAKE_CURRENT_BINARY_DIR}/${NAME}/${NAME}Config.cmake "")
-        write_basic_package_version_file(
-            ${CMAKE_CURRENT_BINARY_DIR}/${NAME}/${NAME}ConfigVersion.cmake
-            VERSION ${VERSION_NUM}
-            COMPATIBILITY AnyNewerVersion
-        )
-        set(${NAME}_DIR ${CMAKE_CURRENT_BINARY_DIR}/${NAME} CACHE PATH "")
-        set(${NAME}_ROOT ${CMAKE_CURRENT_BINARY_DIR}/${NAME} CACHE PATH "")
-    endmacro()
-
     include(boost)
-
-    ignore_package(Boost 1.71.0)
-    set(Boost_ROOT "")
-    set(Boost_INCLUDE_DIRS "")
-    set(Boost_LIBRARIES "")
-
-    # Prefer Config mode before Module mode to prevent lib from loading its own FindXXX.cmake
-    set(CMAKE_FIND_PACKAGE_PREFER_CONFIG TRUE)
 
     # Ready to include third-party lib
     include(CPM)
@@ -45,8 +25,17 @@ function(amgcl_import_target)
         NAME amgcl
         GITHUB_REPOSITORY ddemidov/amgcl
         GIT_TAG 1.4.2
+        DOWNLOAD_ONLY YES
     )
 
+    if(NOT TARGET amgcl)
+        add_library(amgcl INTERFACE)
+        add_library(amgcl::amgcl ALIAS amgcl)
+    endif()
+
+    target_include_directories(amgcl SYSTEM INTERFACE
+        $<BUILD_INTERFACE:${amgcl_SOURCE_DIR}>
+    )
     target_link_libraries(amgcl INTERFACE Boost::boost)
 endfunction()
 

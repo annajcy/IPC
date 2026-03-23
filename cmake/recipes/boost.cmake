@@ -20,8 +20,22 @@ set(CMAKE_CXX_FLAGS "${CMAKE_CXX_FLAGS} -fPIC")
 set(OLD_CMAKE_POSITION_INDEPENDENT_CODE ${CMAKE_POSITION_INDEPENDENT_CODE})
 set(CMAKE_POSITION_INDEPENDENT_CODE ON)
 
-set(BOOST_URL "https://boostorg.jfrog.io/artifactory/main/release/1.83.0/source/boost_1_83_0.tar.bz2" CACHE STRING "Boost download URL")
-set(BOOST_URL_SHA256 "6478edfe2f3305127cffe8caf73ea0176c53769f4bf1585be237eb30798c3b8e" CACHE STRING "Boost download URL SHA256 checksum")
+# NOTE: JFrog endpoint may return non-tarball responses (e.g., HTTP 409),
+# which can leave an incomplete cache entry. Use the official archives mirror.
+set(BOOST_URL_DEFAULT "https://archives.boost.io/release/1.83.0/source/boost_1_83_0.tar.bz2")
+set(BOOST_URL_SHA256_DEFAULT "6478edfe2f3305127cffe8caf73ea0176c53769f4bf1585be237eb30798c3b8e")
+
+if(DEFINED BOOST_URL AND BOOST_URL MATCHES "^https://boostorg\\.jfrog\\.io/")
+    # Auto-migrate stale cache entries from the deprecated mirror.
+    set(BOOST_URL "${BOOST_URL_DEFAULT}" CACHE STRING "Boost download URL" FORCE)
+elseif(NOT DEFINED BOOST_URL)
+    set(BOOST_URL "${BOOST_URL_DEFAULT}" CACHE STRING "Boost download URL")
+endif()
+
+if(NOT DEFINED BOOST_URL_SHA256
+   OR (BOOST_URL STREQUAL "${BOOST_URL_DEFAULT}" AND NOT BOOST_URL_SHA256 STREQUAL "${BOOST_URL_SHA256_DEFAULT}"))
+    set(BOOST_URL_SHA256 "${BOOST_URL_SHA256_DEFAULT}" CACHE STRING "Boost download URL SHA256 checksum" FORCE)
+endif()
 
 include(CPM)
 CPMAddPackage(
