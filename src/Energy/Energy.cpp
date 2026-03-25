@@ -46,6 +46,18 @@ bool Energy<dim>::getNeedElemInvSafeGuard(void) const
 }
 
 template <int dim>
+void Energy<dim>::setElasticHessianKernel(const ElasticHessianKernel kernel)
+{
+    elasticHessianKernel = kernel;
+}
+
+template <int dim>
+ElasticHessianKernel Energy<dim>::getElasticHessianKernel(void) const
+{
+    return elasticHessianKernel;
+}
+
+template <int dim>
 void Energy<dim>::computeEnergyVal(const Mesh<dim>& data, int redoSVD,
     std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
     std::vector<Eigen::Matrix<double, dim, dim>>& F,
@@ -362,7 +374,7 @@ void Energy<dim>::computeGradientByPK(const Mesh<dim>& data,
     const double w = coef * data.triArea[elemI];
     P *= w;
 
-    IglUtils::dF_div_dx_mult(P, A, gradient);
+    IglUtils::assembleElasticityGradientLegacy<dim>(P, A, gradient);
 }
 template <int dim>
 void Energy<dim>::computeHessianByPK(const Mesh<dim>& data,
@@ -394,10 +406,30 @@ void Energy<dim>::computeHessianByPK(const Mesh<dim>& data,
     const double w = coef * data.triArea[elemI];
     compute_dP_div_dF(svd, data.u[elemI], data.lambda[elemI],
         wdP_div_dF, w, projectSPD);
+    if constexpr (dim == 3) {
+        switch (elasticHessianKernel) {
+        case ElasticHessianKernel::Legacy:
+            IglUtils::assembleElasticityHessianLegacy<dim>(wdP_div_dF, A, hessian);
+            break;
 
-    Eigen::Matrix<double, dim*(dim + 1), dim * dim> wdP_div_dx;
-    IglUtils::dF_div_dx_mult<dim * dim>(wdP_div_dF.transpose(), A, wdP_div_dx, false);
-    IglUtils::dF_div_dx_mult<dim*(dim + 1)>(wdP_div_dx.transpose(), A, hessian, true);
+        case ElasticHessianKernel::GOperator: {
+            Eigen::Matrix<double, dim + 1, dim> G;
+            IglUtils::computeDeformationGradientOperator<dim>(A, G);
+            IglUtils::assembleElasticityHessianGOperator<dim>(wdP_div_dF, G, hessian);
+            break;
+        }
+
+        case ElasticHessianKernel::Kronecker: {
+            Eigen::Matrix<double, dim + 1, dim> G;
+            IglUtils::computeDeformationGradientOperator<dim>(A, G);
+            IglUtils::assembleElasticityHessianKronecker<dim>(wdP_div_dF, G, hessian);
+            break;
+        }
+        }
+    }
+    else {
+        IglUtils::assembleElasticityHessianLegacy<dim>(wdP_div_dF, A, hessian);
+    }
 
     vInd[0] = data.isProjectDBCVertex(triVInd[0], projectDBC) ? (-triVInd[0] - 1) : triVInd[0];
     vInd[1] = data.isProjectDBCVertex(triVInd[1], projectDBC) ? (-triVInd[1] - 1) : triVInd[1];
@@ -529,7 +561,7 @@ void Energy<dim>::compute_dP_div_dF(const AutoFlipSVD<Eigen::Matrix<double, dim,
     }
 
     // compute dP_div_dF
-    Eigen::Matrix<double, dim * dim, dim* dim>& wdP_div_dF = dP_div_dF;
+    Eigen::Matrix<double, dim * dim, dim * dim>& wdP_div_dF = dP_div_dF;
     const Eigen::Matrix<double, dim, dim>& U = svd.matrixU();
     const Eigen::Matrix<double, dim, dim>& V = svd.matrixV();
     for (int i = 0; i < dim; i++) {

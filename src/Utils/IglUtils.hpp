@@ -430,6 +430,111 @@ public:
         }
 #endif
     }
+    template <int localDim = DIM>
+    static void computeDeformationGradientOperator(
+        const Eigen::Matrix<double, localDim, localDim>& A,
+        Eigen::Matrix<double, localDim + 1, localDim>& G)
+    {
+        G.template block<localDim, localDim>(1, 0) = A;
+        G.row(0) = -A.colwise().sum();
+    }
+    template <int localDim = DIM>
+    static void dF_div_dx_mult_goperator(
+        const Eigen::Matrix<double, localDim, localDim>& right,
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim*(localDim + 1), 1>& result)
+    {
+        for (int vertexI = 0; vertexI < localDim + 1; ++vertexI) {
+            result.template segment<localDim>(vertexI * localDim)
+                = right * G.row(vertexI).transpose();
+        }
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityGradientLegacy(
+        const Eigen::Matrix<double, localDim, localDim>& right,
+        const Eigen::Matrix<double, localDim, localDim>& A,
+        Eigen::Matrix<double, localDim*(localDim + 1), 1>& gradient)
+    {
+        dF_div_dx_mult(right, A, gradient);
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityGradientGOperator(
+        const Eigen::Matrix<double, localDim, localDim>& right,
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim*(localDim + 1), 1>& gradient)
+    {
+        dF_div_dx_mult_goperator<localDim>(right, G, gradient);
+    }
+    template <int localDim = DIM>
+    static void buildElasticHessianJacobian(
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim * localDim, localDim*(localDim + 1)>& J)
+    {
+        J.setZero();
+        for (int vertexI = 0; vertexI < localDim + 1; ++vertexI) {
+            const Eigen::Matrix<double, localDim, 1> g = G.row(vertexI).transpose();
+            for (int axisI = 0; axisI < localDim; ++axisI) {
+                J.template block<localDim, 1>(axisI * localDim, vertexI * localDim + axisI) = g;
+            }
+        }
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityGradientKronecker(
+        const Eigen::Matrix<double, localDim, localDim>& right,
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim*(localDim + 1), 1>& gradient)
+    {
+        Eigen::Matrix<double, localDim * localDim, localDim*(localDim + 1)> J;
+        Eigen::Matrix<double, localDim * localDim, 1> rightVec;
+        buildElasticHessianJacobian<localDim>(G, J);
+        for (int rowI = 0; rowI < localDim; ++rowI) {
+            rightVec.template segment<localDim>(rowI * localDim) = right.row(rowI).transpose();
+        }
+        gradient = J.transpose() * rightVec;
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityHessianLegacy(
+        const Eigen::Matrix<double, localDim * localDim, localDim * localDim>& wdP_div_dF,
+        const Eigen::Matrix<double, localDim, localDim>& A,
+        Eigen::Matrix<double, localDim*(localDim + 1), localDim*(localDim + 1)>& hessian)
+    {
+        Eigen::Matrix<double, localDim*(localDim + 1), localDim * localDim> wdP_div_dx;
+        dF_div_dx_mult<localDim * localDim>(wdP_div_dF.transpose(), A, wdP_div_dx, false);
+        dF_div_dx_mult<localDim*(localDim + 1)>(wdP_div_dx.transpose(), A, hessian, true);
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityHessianGOperator(
+        const Eigen::Matrix<double, localDim * localDim, localDim * localDim>& wdP_div_dF,
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim*(localDim + 1), localDim*(localDim + 1)>& hessian)
+    {
+        for (int rowVertexI = 0; rowVertexI < localDim + 1; ++rowVertexI) {
+            for (int colVertexI = 0; colVertexI < localDim + 1; ++colVertexI) {
+                const Eigen::Matrix<double, localDim, 1> rowG = G.row(rowVertexI).transpose();
+                const Eigen::Matrix<double, localDim, 1> colG = G.row(colVertexI).transpose();
+                for (int rowAxisI = 0; rowAxisI < localDim; ++rowAxisI) {
+                    for (int colAxisI = 0; colAxisI < localDim; ++colAxisI) {
+                        hessian(rowVertexI * localDim + rowAxisI,
+                            colVertexI * localDim + colAxisI)
+                            = rowG.dot(
+                                wdP_div_dF.template block<localDim, localDim>(
+                                    rowAxisI * localDim, colAxisI * localDim)
+                                * colG);
+                    }
+                }
+            }
+        }
+    }
+    template <int localDim = DIM>
+    static void assembleElasticityHessianKronecker(
+        const Eigen::Matrix<double, localDim * localDim, localDim * localDim>& wdP_div_dF,
+        const Eigen::Matrix<double, localDim + 1, localDim>& G,
+        Eigen::Matrix<double, localDim*(localDim + 1), localDim*(localDim + 1)>& hessian)
+    {
+        Eigen::Matrix<double, localDim * localDim, localDim*(localDim + 1)> J;
+        buildElasticHessianJacobian<localDim>(G, J);
+        hessian = J.transpose() * wdP_div_dF * J;
+    }
     static void dF_div_dx_mult(const Eigen::Matrix<double, DIM, DIM>& right,
         const Eigen::Matrix<double, DIM, DIM>& A,
         Eigen::Matrix<double, DIM*(DIM + 1), 1>& result);

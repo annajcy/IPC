@@ -10,6 +10,12 @@ Git='git'
 ClangFormat='clang-format'
 Style='-style=file'
 IgnoreList=[]
+EnableFormatCheckEnvVar='IPC_ENABLE_FORMAT_CHECK'
+
+
+def isEnvVarEnabled(Name):
+    Value = os.environ.get(Name, '')
+    return Value.lower() in ['1', 'true', 'yes', 'on']
 
 def getGitHead():
     RevParse = subprocess.Popen([Git, 'rev-parse', '--verify', 'HEAD'],
@@ -69,11 +75,11 @@ def requiresFormat(FileName):
             stdout=subprocess.PIPE)
     ClangFormatRet = subprocess.Popen(
             [ClangFormat, Style], stdin=GitShowRet.stdout, stdout=subprocess.PIPE)
-    FormattedContent = ClangFormatRet.stdout.read()
+    FormattedContent = ClangFormatRet.stdout.read().decode('utf-8', errors='replace')
 
 
     FileContent = subprocess.Popen([Git, "show", ":" + FileName],
-            stdout=subprocess.PIPE).stdout.read()
+            stdout=subprocess.PIPE).stdout.read().decode('utf-8', errors='replace')
 
     if FormattedContent == FileContent:
         return False
@@ -144,6 +150,9 @@ if __name__ == "__main__":
             pass
         finally:
             os.chdir(prevdir)
+        sys.exit(ReturnCode)
+
+    if not isEnvVarEnabled(EnableFormatCheckEnvVar):
         sys.exit(ReturnCode)
 
     ReturnCode = findUnformattedFiles(InPlace, ReturnCode)

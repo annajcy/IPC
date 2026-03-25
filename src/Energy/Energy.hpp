@@ -22,6 +22,26 @@
 
 namespace IPC {
 
+enum class ElasticHessianKernel {
+    Legacy = 0,
+    GOperator = 1,
+    Kronecker = 2
+};
+
+inline const char* elasticHessianKernelName(const ElasticHessianKernel kernel)
+{
+    switch (kernel) {
+    case ElasticHessianKernel::Legacy:
+        return "legacy";
+    case ElasticHessianKernel::GOperator:
+        return "gop";
+    case ElasticHessianKernel::Kronecker:
+        return "kron";
+    default:
+        return "unknown";
+    }
+}
+
 // a class for energy terms in the objective of an optimization problem
 template <int dim>
 class Energy {
@@ -29,6 +49,7 @@ public:
     EIGEN_MAKE_ALIGNED_OPERATOR_NEW
 protected:
     const bool needElemInvSafeGuard;
+    ElasticHessianKernel elasticHessianKernel = ElasticHessianKernel::Legacy;
 
 public:
     Energy(bool p_needElemInvSafeGuard);
@@ -36,6 +57,8 @@ public:
 
 public:
     bool getNeedElemInvSafeGuard(void) const;
+    void setElasticHessianKernel(ElasticHessianKernel kernel);
+    ElasticHessianKernel getElasticHessianKernel(void) const;
 
 public:
     // interfaces to time integration methods

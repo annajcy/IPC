@@ -48,7 +48,144 @@ std::string outputFolderPath = "output/";
 #include <igl/boundary_loop.h>
 #include <igl/harmonic.h>
 
+#include <algorithm>
+#include <chrono>
 #include <cstdio>
+#include <cstdlib>
+#include <numeric>
+
+namespace {
+
+using Mat = Eigen::Matrix<double, DIM, DIM>;
+using SVD = IPC::AutoFlipSVD<Mat>;
+using Gradient = Eigen::Matrix<double, DIM*(DIM + 1), 1>;
+using dPdF = Eigen::Matrix<double, DIM * DIM, DIM * DIM>;
+using Hessian = Eigen::Matrix<double, DIM*(DIM + 1), DIM*(DIM + 1)>;
+
+constexpr int kWarmupRuns = 5;
+constexpr int kMeasuredRuns = 20;
+constexpr double kBenchmarkYM = 1e5;
+constexpr double kBenchmarkPR = 0.4;
+constexpr double kBenchmarkDensity = 1e3;
+
+std::string ensureBlockBenchmarkMesh(const std::string& requestedPath)
+{
+    const std::string meshPath = requestedPath.empty()
+        ? "input/tetMeshes/block_6x6x6.msh"
+        : requestedPath;
+    std::ifstream in(meshPath);
+    if (in.is_open()) {
+        return meshPath;
+    }
+
+    const std::string mkdirCmd = "mkdir -p " + std::string("input/tetMeshes");
+    if (std::system(mkdirCmd.c_str()) != 0) {
+        std::cerr << "failed to create benchmark mesh directory" << std::endl;
+        std::exit(1);
+    }
+    const std::string cmd = "python3 tools/generate_tet_block.py --nx 6 --ny 6 --nz 6 --spacing 0.2 -o " + meshPath;
+    if (std::system(cmd.c_str()) != 0) {
+        std::cerr << "failed to generate benchmark mesh at " << meshPath << std::endl;
+        std::exit(1);
+    }
+
+    return meshPath;
+}
+
+IPC::Mesh<DIM> makeBenchmarkMesh(const std::string& meshPath)
+{
+    Eigen::MatrixXd V_rest;
+    Eigen::MatrixXi F, SF;
+    IPC::IglUtils::readTetMesh(meshPath, V_rest, F, SF);
+
+    const std::array<double, 4> displacementScales = { 0.03, 0.02, 0.01, 0.005 };
+    for (const double scale : displacementScales) {
+        Eigen::MatrixXd V = V_rest;
+        for (int vI = 0; vI < V.rows(); ++vI) {
+            const double x = V_rest(vI, 0);
+            const double y = V_rest(vI, 1);
+            const double z = V_rest(vI, 2);
+            V(vI, 0) += scale * (0.4 * y + 0.2 * z);
+            V(vI, 1) += scale * std::sin(0.8 * x + 0.3 * z);
+            V(vI, 2) += scale * std::cos(0.4 * x + 0.6 * y);
+        }
+
+        IPC::Mesh<DIM> mesh(V_rest, F, SF, Eigen::MatrixXi(0, 2), V,
+            std::vector<int>(), std::vector<int>(), std::vector<int>(), std::vector<int>(),
+            std::vector<std::pair<Eigen::Vector3i, Eigen::Vector3d>>(),
+            std::vector<std::pair<Eigen::Vector3i, Eigen::Vector3d>>(),
+            std::vector<std::pair<Eigen::Vector3i, Eigen::Vector3d>>(),
+            std::vector<std::pair<Eigen::Vector3i, std::array<Eigen::Vector3d, 2>>>(),
+            std::vector<IPC::DirichletBC>(),
+            std::vector<IPC::NeumannBC>(),
+            std::vector<std::pair<int, std::string>>(),
+            kBenchmarkYM, kBenchmarkPR, kBenchmarkDensity);
+
+        if (mesh.checkInversion(true)) {
+            return mesh;
+        }
+    }
+
+    std::cerr << "failed to construct an inversion-free benchmark deformation" << std::endl;
+    std::exit(1);
+}
+
+double mean(const std::vector<double>& values)
+{
+    if (values.empty()) {
+        return 0.0;
+    }
+    return std::accumulate(values.begin(), values.end(), 0.0) / values.size();
+}
+
+double median(std::vector<double> values)
+{
+    if (values.empty()) {
+        return 0.0;
+    }
+    std::sort(values.begin(), values.end());
+    const size_t mid = values.size() / 2;
+    if ((values.size() % 2) == 0) {
+        return 0.5 * (values[mid - 1] + values[mid]);
+    }
+    return values[mid];
+}
+
+std::pair<double, double> hessianDiff(const Hessian& lhs, const Hessian& rhs)
+{
+    const Hessian diff = lhs - rhs;
+    const double maxAbsDiff = diff.cwiseAbs().maxCoeff();
+    const double relDiff = diff.norm() / std::max(rhs.norm(), 1.0e-30);
+    return { maxAbsDiff, relDiff };
+}
+
+std::pair<double, double> gradientDiff(const Gradient& lhs, const Gradient& rhs)
+{
+    const Gradient diff = lhs - rhs;
+    const double maxAbsDiff = diff.cwiseAbs().maxCoeff();
+    const double relDiff = diff.norm() / std::max(rhs.norm(), 1.0e-30);
+    return { maxAbsDiff, relDiff };
+}
+
+void printKernelStats(const std::string& label,
+    const std::vector<double>& nsPerElem,
+    double legacyMean,
+    double maxAbsDiff,
+    double relDiff)
+{
+    const double meanNs = mean(nsPerElem);
+    const double medianNs = median(nsPerElem);
+    const double speedup = (legacyMean > 0.0) ? (legacyMean / meanNs) : 1.0;
+    std::cout << "  " << label
+              << ": mean=" << meanNs
+              << " ns/elem, median=" << medianNs
+              << " ns/elem, speedup_vs_legacy=" << speedup
+              << ", max_abs_diff=" << maxAbsDiff
+              << ", rel_diff=" << relDiff
+              << std::endl;
+}
+
+} // namespace
 
 namespace IPC {
 class Diagnostic {
@@ -720,6 +857,330 @@ public:
 
                 std::cout << x.squaredNorm() << std::endl;
 
+                break;
+            }
+
+            case 106: { // elastic Hessian kernel microbenchmark
+                const std::string meshPath = ensureBlockBenchmarkMesh(argc >= 4 ? argv[3] : "");
+                IPC::Mesh<DIM> mesh = makeBenchmarkMesh(meshPath);
+                IPC::NeoHookeanEnergy<DIM> referenceEnergy;
+
+                const std::array<IPC::ElasticHessianKernel, 3> kernels = {
+                    IPC::ElasticHessianKernel::Legacy,
+                    IPC::ElasticHessianKernel::GOperator,
+                    IPC::ElasticHessianKernel::Kronecker
+                };
+
+                const int elemCount = mesh.F.rows();
+                std::vector<SVD> svd(elemCount);
+                std::vector<Mat> F(elemCount);
+                std::vector<Mat> weightedP(elemCount);
+                std::vector<dPdF> wdP_div_dF(elemCount);
+                std::vector<Eigen::Matrix<double, DIM + 1, DIM>> G(elemCount);
+                std::vector<Gradient> referenceGradients(elemCount);
+                std::vector<Hessian> referenceHessians(elemCount);
+
+                for (int elemI = 0; elemI < elemCount; ++elemI) {
+                    const Eigen::Matrix<int, 1, DIM + 1>& triVInd = mesh.F.row(elemI);
+                    const Mat& A = mesh.restTriInv[elemI];
+
+                    Mat Xt;
+                    Xt.col(0) = (mesh.V.row(triVInd[1]) - mesh.V.row(triVInd[0])).transpose();
+                    Xt.col(1) = (mesh.V.row(triVInd[2]) - mesh.V.row(triVInd[0])).transpose();
+                    if constexpr (DIM == 3) {
+                        Xt.col(2) = (mesh.V.row(triVInd[3]) - mesh.V.row(triVInd[0])).transpose();
+                    }
+
+                    F[elemI] = Xt * A;
+                    svd[elemI].compute(F[elemI], Eigen::ComputeFullU | Eigen::ComputeFullV);
+                    IPC::IglUtils::computeDeformationGradientOperator<DIM>(A, G[elemI]);
+                    referenceEnergy.compute_dE_div_dF(
+                        F[elemI], svd[elemI], mesh.u[elemI], mesh.lambda[elemI], weightedP[elemI]);
+                    weightedP[elemI] *= mesh.triArea[elemI];
+                    referenceEnergy.compute_dP_div_dF(
+                        svd[elemI], mesh.u[elemI], mesh.lambda[elemI],
+                        wdP_div_dF[elemI], mesh.triArea[elemI], true);
+                    IPC::IglUtils::assembleElasticityGradientLegacy<DIM>(
+                        weightedP[elemI], A, referenceGradients[elemI]);
+                    IPC::IglUtils::assembleElasticityHessianLegacy<DIM>(
+                        wdP_div_dF[elemI], A, referenceHessians[elemI]);
+                }
+
+                auto assembleGradientKernel =
+                    [&](IPC::ElasticHessianKernel kernel, int elemI, Gradient& gradient) {
+                        switch (kernel) {
+                        case IPC::ElasticHessianKernel::Legacy:
+                            IPC::IglUtils::assembleElasticityGradientLegacy<DIM>(
+                                weightedP[elemI], mesh.restTriInv[elemI], gradient);
+                            break;
+
+                        case IPC::ElasticHessianKernel::GOperator:
+                            IPC::IglUtils::assembleElasticityGradientGOperator<DIM>(
+                                weightedP[elemI], G[elemI], gradient);
+                            break;
+
+                        case IPC::ElasticHessianKernel::Kronecker:
+                            IPC::IglUtils::assembleElasticityGradientKronecker<DIM>(
+                                weightedP[elemI], G[elemI], gradient);
+                            break;
+                        }
+                    };
+                auto assembleGeometryKernel =
+                    [&](IPC::ElasticHessianKernel kernel, int elemI, Hessian& hessian) {
+                        switch (kernel) {
+                        case IPC::ElasticHessianKernel::Legacy:
+                            IPC::IglUtils::assembleElasticityHessianLegacy<DIM>(
+                                wdP_div_dF[elemI], mesh.restTriInv[elemI], hessian);
+                            break;
+
+                        case IPC::ElasticHessianKernel::GOperator:
+                            IPC::IglUtils::assembleElasticityHessianGOperator<DIM>(
+                                wdP_div_dF[elemI], G[elemI], hessian);
+                            break;
+
+                        case IPC::ElasticHessianKernel::Kronecker:
+                            IPC::IglUtils::assembleElasticityHessianKronecker<DIM>(
+                                wdP_div_dF[elemI], G[elemI], hessian);
+                            break;
+                        }
+                    };
+
+                std::cout << "Elastic Hessian kernel benchmark" << std::endl;
+                std::cout << "mesh=" << meshPath
+                          << ", elements=" << elemCount
+                          << ", warmup_runs=" << kWarmupRuns
+                          << ", measured_runs=" << kMeasuredRuns
+                          << std::endl;
+
+                std::array<std::vector<double>, 3> gradientGeometryMeasurements;
+                std::array<double, 3> gradientGeometryMaxAbsDiff = { 0.0, 0.0, 0.0 };
+                std::array<double, 3> gradientGeometryRelDiff = { 0.0, 0.0, 0.0 };
+                volatile double gradientGeometryChecksum = 0.0;
+
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    Gradient gradient;
+                    for (int warmupI = 0; warmupI < kWarmupRuns; ++warmupI) {
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            assembleGradientKernel(kernels[kernelI], elemI, gradient);
+                            gradientGeometryChecksum += gradient[0];
+                        }
+                    }
+
+                    for (int runI = 0; runI < kMeasuredRuns; ++runI) {
+                        const auto start = std::chrono::steady_clock::now();
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            assembleGradientKernel(kernels[kernelI], elemI, gradient);
+                            gradientGeometryChecksum += gradient[0];
+                        }
+                        const auto end = std::chrono::steady_clock::now();
+                        gradientGeometryMeasurements[kernelI].emplace_back(
+                            std::chrono::duration<double, std::nano>(end - start).count() / elemCount);
+                    }
+
+                    for (int elemI = 0; elemI < elemCount; ++elemI) {
+                        assembleGradientKernel(kernels[kernelI], elemI, gradient);
+                        const auto [maxAbsDiff, relDiff] = gradientDiff(gradient, referenceGradients[elemI]);
+                        gradientGeometryMaxAbsDiff[kernelI] = std::max(gradientGeometryMaxAbsDiff[kernelI], maxAbsDiff);
+                        gradientGeometryRelDiff[kernelI] = std::max(gradientGeometryRelDiff[kernelI], relDiff);
+                    }
+                }
+
+                std::cout << "gradient geometry-only" << std::endl;
+                const double legacyGradientGeometryMean = mean(gradientGeometryMeasurements[0]);
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    printKernelStats(
+                        IPC::elasticHessianKernelName(kernels[kernelI]),
+                        gradientGeometryMeasurements[kernelI],
+                        legacyGradientGeometryMean,
+                        gradientGeometryMaxAbsDiff[kernelI],
+                        gradientGeometryRelDiff[kernelI]);
+                }
+
+                std::array<std::vector<double>, 3> gradientFullMeasurements;
+                std::array<double, 3> gradientFullMaxAbsDiff = { 0.0, 0.0, 0.0 };
+                std::array<double, 3> gradientFullRelDiff = { 0.0, 0.0, 0.0 };
+                volatile double gradientFullChecksum = 0.0;
+
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    Gradient gradient;
+                    auto computeGradientKernel =
+                        [&](int elemI, Gradient& localGradient) {
+                            const Eigen::Matrix<int, 1, DIM + 1>& triVInd = mesh.F.row(elemI);
+                            const Mat& A = mesh.restTriInv[elemI];
+                            Mat Xt;
+                            Xt.col(0) = (mesh.V.row(triVInd[1]) - mesh.V.row(triVInd[0])).transpose();
+                            Xt.col(1) = (mesh.V.row(triVInd[2]) - mesh.V.row(triVInd[0])).transpose();
+                            if constexpr (DIM == 3) {
+                                Xt.col(2) = (mesh.V.row(triVInd[3]) - mesh.V.row(triVInd[0])).transpose();
+                            }
+
+                            Mat localF = Xt * A;
+                            SVD localSVD;
+                            localSVD.compute(localF, Eigen::ComputeFullU | Eigen::ComputeFullV);
+
+                            Mat localP;
+                            referenceEnergy.compute_dE_div_dF(
+                                localF, localSVD, mesh.u[elemI], mesh.lambda[elemI], localP);
+                            localP *= mesh.triArea[elemI];
+
+                            switch (kernels[kernelI]) {
+                            case IPC::ElasticHessianKernel::Legacy:
+                                IPC::IglUtils::assembleElasticityGradientLegacy<DIM>(localP, A, localGradient);
+                                break;
+
+                            case IPC::ElasticHessianKernel::GOperator:
+                                IPC::IglUtils::assembleElasticityGradientGOperator<DIM>(localP, G[elemI], localGradient);
+                                break;
+
+                            case IPC::ElasticHessianKernel::Kronecker:
+                                IPC::IglUtils::assembleElasticityGradientKronecker<DIM>(localP, G[elemI], localGradient);
+                                break;
+                            }
+                        };
+
+                    for (int warmupI = 0; warmupI < kWarmupRuns; ++warmupI) {
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            computeGradientKernel(elemI, gradient);
+                            gradientFullChecksum += gradient[0];
+                        }
+                    }
+
+                    for (int runI = 0; runI < kMeasuredRuns; ++runI) {
+                        const auto start = std::chrono::steady_clock::now();
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            computeGradientKernel(elemI, gradient);
+                            gradientFullChecksum += gradient[0];
+                        }
+                        const auto end = std::chrono::steady_clock::now();
+                        gradientFullMeasurements[kernelI].emplace_back(
+                            std::chrono::duration<double, std::nano>(end - start).count() / elemCount);
+                    }
+
+                    for (int elemI = 0; elemI < elemCount; ++elemI) {
+                        computeGradientKernel(elemI, gradient);
+                        const auto [maxAbsDiff, relDiff] = gradientDiff(gradient, referenceGradients[elemI]);
+                        gradientFullMaxAbsDiff[kernelI] = std::max(gradientFullMaxAbsDiff[kernelI], maxAbsDiff);
+                        gradientFullRelDiff[kernelI] = std::max(gradientFullRelDiff[kernelI], relDiff);
+                    }
+                }
+
+                std::cout << "gradient full-element" << std::endl;
+                const double legacyGradientFullMean = mean(gradientFullMeasurements[0]);
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    printKernelStats(
+                        IPC::elasticHessianKernelName(kernels[kernelI]),
+                        gradientFullMeasurements[kernelI],
+                        legacyGradientFullMean,
+                        gradientFullMaxAbsDiff[kernelI],
+                        gradientFullRelDiff[kernelI]);
+                }
+
+                std::array<std::vector<double>, 3> hessianGeometryMeasurements;
+                std::array<double, 3> hessianGeometryMaxAbsDiff = { 0.0, 0.0, 0.0 };
+                std::array<double, 3> hessianGeometryRelDiff = { 0.0, 0.0, 0.0 };
+                volatile double hessianGeometryChecksum = 0.0;
+
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    Hessian hessian;
+                    for (int warmupI = 0; warmupI < kWarmupRuns; ++warmupI) {
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            assembleGeometryKernel(kernels[kernelI], elemI, hessian);
+                            hessianGeometryChecksum += hessian(0, 0);
+                        }
+                    }
+
+                    for (int runI = 0; runI < kMeasuredRuns; ++runI) {
+                        const auto start = std::chrono::steady_clock::now();
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            assembleGeometryKernel(kernels[kernelI], elemI, hessian);
+                            hessianGeometryChecksum += hessian(0, 0);
+                        }
+                        const auto end = std::chrono::steady_clock::now();
+                        hessianGeometryMeasurements[kernelI].emplace_back(
+                            std::chrono::duration<double, std::nano>(end - start).count() / elemCount);
+                    }
+
+                    for (int elemI = 0; elemI < elemCount; ++elemI) {
+                        assembleGeometryKernel(kernels[kernelI], elemI, hessian);
+                        const auto [maxAbsDiff, relDiff] = hessianDiff(hessian, referenceHessians[elemI]);
+                        hessianGeometryMaxAbsDiff[kernelI] = std::max(hessianGeometryMaxAbsDiff[kernelI], maxAbsDiff);
+                        hessianGeometryRelDiff[kernelI] = std::max(hessianGeometryRelDiff[kernelI], relDiff);
+                    }
+                }
+
+                std::cout << "hessian geometry-only" << std::endl;
+                const double legacyHessianGeometryMean = mean(hessianGeometryMeasurements[0]);
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    printKernelStats(
+                        IPC::elasticHessianKernelName(kernels[kernelI]),
+                        hessianGeometryMeasurements[kernelI],
+                        legacyHessianGeometryMean,
+                        hessianGeometryMaxAbsDiff[kernelI],
+                        hessianGeometryRelDiff[kernelI]);
+                }
+
+                std::array<std::vector<double>, 3> hessianFullMeasurements;
+                std::array<double, 3> hessianFullMaxAbsDiff = { 0.0, 0.0, 0.0 };
+                std::array<double, 3> hessianFullRelDiff = { 0.0, 0.0, 0.0 };
+                volatile double hessianFullChecksum = 0.0;
+
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    IPC::NeoHookeanEnergy<DIM> energy;
+                    energy.setElasticHessianKernel(kernels[kernelI]);
+                    std::vector<SVD> svdCache(elemCount);
+                    std::vector<Mat> FCache(elemCount);
+                    Hessian hessian;
+                    Eigen::Matrix<int, 1, DIM + 1> vInd;
+
+                    for (int warmupI = 0; warmupI < kWarmupRuns; ++warmupI) {
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            energy.computeHessianByPK(
+                                mesh, elemI, true, svdCache[elemI], FCache[elemI], 1.0,
+                                hessian, vInd, true, false);
+                            hessianFullChecksum += hessian(0, 0);
+                        }
+                    }
+
+                    for (int runI = 0; runI < kMeasuredRuns; ++runI) {
+                        const auto start = std::chrono::steady_clock::now();
+                        for (int elemI = 0; elemI < elemCount; ++elemI) {
+                            energy.computeHessianByPK(
+                                mesh, elemI, true, svdCache[elemI], FCache[elemI], 1.0,
+                                hessian, vInd, true, false);
+                            hessianFullChecksum += hessian(0, 0);
+                        }
+                        const auto end = std::chrono::steady_clock::now();
+                        hessianFullMeasurements[kernelI].emplace_back(
+                            std::chrono::duration<double, std::nano>(end - start).count() / elemCount);
+                    }
+
+                    for (int elemI = 0; elemI < elemCount; ++elemI) {
+                        energy.computeHessianByPK(
+                            mesh, elemI, true, svdCache[elemI], FCache[elemI], 1.0,
+                            hessian, vInd, true, false);
+                        const auto [maxAbsDiff, relDiff] = hessianDiff(hessian, referenceHessians[elemI]);
+                        hessianFullMaxAbsDiff[kernelI] = std::max(hessianFullMaxAbsDiff[kernelI], maxAbsDiff);
+                        hessianFullRelDiff[kernelI] = std::max(hessianFullRelDiff[kernelI], relDiff);
+                    }
+                }
+
+                std::cout << "hessian full-element" << std::endl;
+                const double legacyHessianFullMean = mean(hessianFullMeasurements[0]);
+                for (int kernelI = 0; kernelI < kernels.size(); ++kernelI) {
+                    printKernelStats(
+                        IPC::elasticHessianKernelName(kernels[kernelI]),
+                        hessianFullMeasurements[kernelI],
+                        legacyHessianFullMean,
+                        hessianFullMaxAbsDiff[kernelI],
+                        hessianFullRelDiff[kernelI]);
+                }
+
+                std::cout << "checksum_guard"
+                          << " gradient_geometry=" << gradientGeometryChecksum
+                          << " gradient_full=" << gradientFullChecksum
+                          << " hessian_geometry=" << hessianGeometryChecksum
+                          << " hessian_full=" << hessianFullChecksum
+                          << std::endl;
                 break;
             }
 

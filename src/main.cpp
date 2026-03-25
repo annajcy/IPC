@@ -20,6 +20,8 @@
 
 #include <fstream>
 #include <string>
+#include <algorithm>
+#include <cctype>
 #include <ctime>
 
 #include <ghc/fs_std.hpp> // filesystem
@@ -752,6 +754,7 @@ struct CLIArgs {
         };
 
     bool noProgressBar = false;
+    std::string elasticKernel = "legacy";
 
 #if defined(USE_TBB) && defined(TBB_NUM_THREADS)
     int numThreads = TBB_NUM_THREADS;
@@ -782,6 +785,9 @@ struct CLIArgs {
 
         app.add_flag("--noProgressBar,--noPBar", noProgressBar,
             "disable printing a progress bar");
+        app.add_option("--elasticKernel", elasticKernel,
+               "3D elastic Hessian kernel (legacy, gop, kron)")
+            ->default_val(elasticKernel);
 
 #ifdef USE_TBB
         app.add_option("--numThreads", numThreads, "maximum number of threads to use")
@@ -808,6 +814,24 @@ struct CLIArgs {
     }
 };
 
+IPC::ElasticHessianKernel parseElasticKernel(std::string kernelName)
+{
+    std::transform(kernelName.begin(), kernelName.end(), kernelName.begin(),
+        [](unsigned char c) { return static_cast<char>(std::tolower(c)); });
+    if (kernelName == "legacy") {
+        return IPC::ElasticHessianKernel::Legacy;
+    }
+    if (kernelName == "gop") {
+        return IPC::ElasticHessianKernel::GOperator;
+    }
+    if (kernelName == "kron") {
+        return IPC::ElasticHessianKernel::Kronecker;
+    }
+
+    spdlog::error("Unknown elastic Hessian kernel '{}'", kernelName);
+    exit(1);
+}
+
 int main(int argc, char* argv[])
 {
     // initialize colors
@@ -828,6 +852,8 @@ int main(int argc, char* argv[])
     }
 
     useProgressBar = !args.noProgressBar;
+    const IPC::ElasticHessianKernel elasticKernel = parseElasticKernel(args.elasticKernel);
+    spdlog::info("Elastic Hessian kernel: {}", IPC::elasticHessianKernelName(elasticKernel));
 
     switch (args.progMode) {
     case 0:
@@ -1389,6 +1415,9 @@ int main(int argc, char* argv[])
     case IPC::ET_FCR:
         energyTerms.emplace_back(new IPC::FixedCoRotEnergy<DIM>());
         break;
+    }
+    for (auto* energyTerm : energyTerms) {
+        energyTerm->setElasticHessianKernel(elasticKernel);
     }
     //        energyTerms.back()->checkEnergyVal(*triSoup[0]);
     //        energyTerms.back()->checkGradient(*triSoup[0]);
