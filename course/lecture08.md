@@ -190,6 +190,8 @@ $$
 b(d,\hat{d})\sim \hat{d}^2 \log(\hat{d}/d).
 $$
 
+严格证明只需要比较比值，后文 §1.8 会把这一步完整写出来。
+
 这说明它仍然保留了“log barrier 的墙”，只是把靠近 $\hat{d}$ 的拼接做得更光滑。
 
 ### 0.5 公式速查表
@@ -663,7 +665,40 @@ $$
 (d-\hat{d})^2 \to \hat{d}^2,
 $$
 
-所以 barrier 的主导行为是
+但如果想严格地写成
+
+$$
+b(d,\hat{d})\sim \hat{d}^2 \log(\hat{d}/d),
+$$
+
+最好还是直接按“渐近等价”的定义去验算比值：
+
+$$
+\frac{b(d,\hat{d})}{\hat{d}^2 \log(\hat{d}/d)}
+=
+\frac{(d-\hat{d})^2 \log(\hat{d}/d)}
+{\hat{d}^2 \log(\hat{d}/d)}
+=
+\frac{(d-\hat{d})^2}{\hat{d}^2}
+=
+\left(1-\frac{d}{\hat{d}}\right)^2.
+$$
+
+当 $d\to 0^+$ 时，
+
+$$
+\left(1-\frac{d}{\hat{d}}\right)^2 \to 1.
+$$
+
+因此按照 §0.4 的定义，确实有
+
+$$
+\lim_{d\to 0^+}
+\frac{b(d,\hat{d})}{\hat{d}^2 \log(\hat{d}/d)}
+=1,
+$$
+
+所以 barrier 的主导行为就是
 
 $$
 \boxed{
@@ -671,6 +706,25 @@ b(d,\hat{d})\sim \hat{d}^2 \log(\hat{d}/d),
 \qquad d\to 0^+.
 }
 $$
+
+如果你更喜欢“主导项展开”的看法，也可以把平方项写开：
+
+$$
+(d-\hat{d})^2=\hat{d}^2-2\hat{d}d+d^2.
+$$
+
+于是
+
+$$
+b(d,\hat{d})
+=
+\hat{d}^2 \log(\hat{d}/d)
++
+(-2\hat{d}d+d^2)\log(\hat{d}/d).
+$$
+
+后面那一坨只相当于 $d\log(1/d)$ 和 $d^2\log(1/d)$ 量级，而它们在
+$d\to 0^+$ 时都趋于零，所以不会改变主导发散类型。
 
 这说明两件事：
 
