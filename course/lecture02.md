@@ -805,6 +805,123 @@ Hessian 的推导遵循相同的链式法则结构，但多了一层：
 
    这里两次施加 $\partial\mathbf{F}/\partial\mathbf{x}$（即 $\mathbf{A} = \mathbf{D}_m^{-1}$ 的线性映射），将 $9\times 9$ 的 $\partial\mathbf{P}/\partial\mathbf{F}$ 变换为 $12\times 12$ 的单元 Hessian。
 
+#### Step 4 前先分清 4 件事
+
+如果你读到这里已经开始觉得“符号太多，层次混在一起了”，这是正常的。A+B 分解真正难的地方不是某一步计算，而是**同时有三个空间、三种基、三类矩阵在切换**。先把下面四件事钉死，再看 Step 4a–4f 会顺很多。
+
+**第 1 件事：我们到底在对什么求导？**
+
+这一段目标不是直接求顶点 Hessian，而是先求
+
+$$
+\frac{\partial \operatorname{vec}(\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}.
+$$
+
+所以当前研究对象在 **$\mathbf{F}$ 空间**，不是顶点空间，也不是奇异值空间。
+
+可以把整条链分成三层：
+
+$$
+\boldsymbol{\sigma}
+\quad\longrightarrow\quad
+\mathbf{F}
+\quad\longrightarrow\quad
+\mathbf{x}.
+$$
+
+其中：
+
+- 材料模型子类提供的是
+  $$
+  \frac{\partial\Psi}{\partial\boldsymbol{\sigma}},
+  \qquad
+  \frac{\partial^2\Psi}{\partial\boldsymbol{\sigma}^2}
+  $$
+- A+B 分解负责把它们变成
+  $$
+  \frac{\partial \operatorname{vec}(\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+  $$
+- 最后一次链式法则才把它变成
+  $$
+  \frac{\partial^2 E}{\partial \mathbf{x}^2}.
+  $$
+
+如果这三层没分开，后面会一直觉得“怎么突然又冒出一个 9x9 矩阵”。
+
+**第 2 件事：A+B 分解不是把一个 9x9 矩阵随便拆成两块，而是在 SVD 坐标系里选了一组特别自然的基。**
+
+对 $3\times 3$ 的扰动矩阵，一共有 9 个自由度。A+B 分解其实是在这 9 维空间里选了下面这组基：
+
+1. 3 个**对角方向**
+   $$
+   \mathbf{e}_1\mathbf{e}_1^T,\quad
+   \mathbf{e}_2\mathbf{e}_2^T,\quad
+   \mathbf{e}_3\mathbf{e}_3^T
+   $$
+   它们对应“单独改变某个奇异值”。
+
+2. 3 对**非对角方向**，每对张成一个二维子空间：
+   $$
+   (\mathbf{e}_i\mathbf{e}_j^T,\ \mathbf{e}_j\mathbf{e}_i^T), \qquad i<j.
+   $$
+
+所以：
+
+- A 是作用在“3 个对角方向”上的 $3\times 3$ Hessian；
+- B 是每个非对角二维子空间上的一个 $2\times 2$ 小块；
+- 全部拼起来刚好是一个 `9x9` 的矩阵 $M$。
+
+换句话说，A+B 分解的“块”不是按代码拍脑袋分出来的，而是按 **SVD 主轴坐标系下最自然的 9 个扰动方向** 分出来的。
+
+**第 3 件事：为什么会有 B 块？**
+
+很多人卡在这里，是因为直觉里默认“既然 $\Psi=\Psi(\sigma)$，那二阶导不就是 $\partial^2\Psi/\partial\sigma^2$ 吗？” 这只对**对角扰动**成立。
+
+真正的问题是：当你给 $\mathbf{F}$ 一个非对角扰动时，它不一定是在“直接改单个奇异值”，更常见的是它会诱发 $\mathbf{U},\mathbf{V}$ 的旋转变化。也就是说：
+
+- 对角扰动主要改变 $\sigma_i$，所以落到 A 块；
+- 非对角扰动主要体现为奇异向量的耦合旋转，所以必须额外产生 B 块。
+
+所以 B 块不是“修补项”，而是**奇异向量旋转自由度对应的真正 Hessian**。
+
+**第 4 件事：最后的 `M` 还不是世界坐标里的 Hessian。**
+
+Step 4c / 4d 得到的 A 块、B 块，其实都在 **SVD 坐标系**里，也就是在
+
+$$
+\widehat{\mathbf{H}} = \mathbf{U}^T d\mathbf{F}\,\mathbf{V}
+$$
+
+这个坐标系下描述扰动。
+
+因此拼出来的 `M` 只是“主拉伸基底下的 Hessian 表示”。真正代码里要用的
+
+$$
+\frac{\partial \operatorname{vec}(\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+$$
+
+还要经过一次基变换：
+
+$$
+(\mathbf{U}\otimes\mathbf{V})\,\mathbf{M}\,(\mathbf{U}\otimes\mathbf{V})^T.
+$$
+
+也就是说：
+
+- `M` 是“谱空间 / SVD 坐标系里的 Hessian”
+- `wdP_div_dF` 才是“世界坐标 / $\mathbf{F}$ 空间里的 Hessian”
+
+如果你把这两个对象混成一个，也会一直觉得推导在跳步。
+
+> 一个很实用的阅读策略：
+>
+> 1. 先只接受“`M` 是在 SVD 坐标系下写出的 Hessian”
+> 2. 再接受“它由 3 个对角方向 + 3 个二维非对角子空间组成”
+> 3. 然后再看 A 块从哪来、B 块从哪来
+> 4. 最后才去看为什么要乘 $(\mathbf{U}\otimes\mathbf{V})$
+>
+> 这样比一口气盯着最终公式更容易理解。
+
 #### Step 4a：为什么单有 $\partial^2\Psi/\partial\sigma^2$ 还不够？
 
 梯度阶段我们已经得到
@@ -2150,40 +2267,259 @@ pair 中两个 int：`(triI, localIdx)` = **(哪个四面体, 在那个四面体
 
 ### 2.5 Hessian 计算链路（对应 §1.6 Step 4）
 
-#### $\partial\mathbf{P}/\partial\mathbf{F}$：A+B 分解
+#### $\partial\mathbf{P}/\partial\mathbf{F}$：A+B 分解到底算的是什么
 
-**代码位置**：`Energy::compute_dP_div_dF()`（`Energy.cpp:448-489`），输出为 `Matrix<double, 9, 9>`。
+这一段对应的是 `Energy<dim>::compute_dP_div_dF()`。它输出的不是单元对顶点的 Hessian，而是先构造 **$\mathbf{F}$ 空间里的材料 Hessian**：
+
+$$
+\mathbf{K}_F
+=
+\frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+\in \mathbb{R}^{9\times 9}.
+$$
+
+这里多出来的 $w$ 是单元权重（参考体积 / 面积乘上外部系数），代码变量名正是 `wdP_div_dF`。
+
+也就是说，Lecture 2 §1.6 Step 4 的 A+B 分解，最后算出来的就是：
+
+$$
+\boxed{
+\frac{\partial \operatorname{vec}(\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+\quad\text{或代码中的}\quad
+\frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+}
+$$
+
+而不是还没装配到顶点空间的单元 Hessian。
+
+#### A+B 分解的代码实现
+
+**关键代码**（`Energy.cpp` `compute_dP_div_dF()` 方法）：
+
+**Step 1：计算 A 部分并做 SPD 投影**：
 
 ```cpp
-// A 项：来自 σ 空间的二阶导 ∂²Ψ/∂σ²
-compute_d2E_div_dsigma2(sigma, u, lambda, d2E_div_dsigma2);
-
-// B 项：来自奇异值耦合
-// 涉及 (∂Ψ/∂σᵢ ± ∂Ψ/∂σⱼ) / (σᵢ ± σⱼ) 的组合
-rightCoef = dE_div_dsigma[cI] + dE_div_dsigma[cI_post];
-rightCoef /= 2.0 * sum_sigma;
+// 从子类获取 σ 空间的一阶和二阶导数
+compute_dE_div_dsigma(sigma, u, lambda, dE_div_dsigma);      // ∂Ψ/∂σ
+compute_d2E_div_dsigma2(sigma, u, lambda, d2E_div_dsigma2);  // ∂²Ψ/∂σ² (= A)
+if (projectSPD) {
+    IglUtils::makePD(d2E_div_dsigma2);  // 将 A 投影到半正定锥
+}
 ```
 
-| §1.6 Step 4 | 代码 |
-|-------------|------|
-| $\partial^2\Psi/\partial\sigma_i\partial\sigma_j$（$3\times 3$） | `d2E_div_dsigma2` |
-| $\partial\mathbf{P}/\partial\mathbf{F}$（$9\times 9$） | `wdP_div_dF` |
-| A 项（对角 $3\times 3$ 块） | 由 `d2E_div_dsigma2` 通过 $\mathbf{U}, \mathbf{V}$ 旋转 |
-| B 项（非对角 $2\times 2$ 块） | 由 $(\sigma_i \pm \sigma_j)$ 组合 |
-
-#### 两次链式法则：$\partial\mathbf{P}/\partial\mathbf{F} \to \partial^2 E/\partial\mathbf{x}^2$
-
-**代码位置**：`Energy::computeHessianByPK()`（`Energy.cpp:398-400`）
+**Step 2：计算 B 部分**（3D 时三对奇异值各对应一个 $2\times 2$ 矩阵）：
 
 ```cpp
-// 第一次：将 9×9 的 dP/dF 右乘 A → 得到 9×12 的 dP/dx
-IglUtils::dF_div_dx_mult<dim*dim>(wdP_div_dF.transpose(), A, wdP_div_dx, false);
+for (int cI = 0; cI < Cdim2; cI++) {
+    int cI_post = (cI + 1) % dim;
 
-// 第二次：将 9×12 的 dP/dx 右乘 A → 得到 12×12 的 d²E/dx²
+    // β = (∂Ψ/∂σᵢ + ∂Ψ/∂σⱼ) / (2(σᵢ + σⱼ))
+    double rightCoef = dE_div_dsigma[cI] + dE_div_dsigma[cI_post];
+    double sum_sigma = sigma[cI] + sigma[cI_post];
+    if (sum_sigma < 1e-6) {
+        rightCoef /= 2.0 * 1e-6;
+    } else {
+        rightCoef /= 2.0 * sum_sigma;
+    }
+
+    const double& leftCoef = BLeftCoef[cI];  // α（由子类提供）
+    B[cI](0, 0) = B[cI](1, 1) = leftCoef + rightCoef;  // α + β
+    B[cI](0, 1) = B[cI](1, 0) = leftCoef - rightCoef;  // α - β
+    if (projectSPD) {
+        IglUtils::makePD2d(B[cI]);
+    }
+}
+```
+
+**Step 3：将 A、B 填入 $9\times 9$ 的谱空间矩阵 $\mathbf{M}$**：
+
+```cpp
+Eigen::Matrix<double, 9, 9> M;
+M.setZero();
+
+// A 部分：占据位置 (0,0),(0,4),(0,8),(4,0),(4,4),(4,8),(8,0),(8,4),(8,8)
+M(0, 0) = w * d2E_div_dsigma2(0, 0);
+M(0, 4) = w * d2E_div_dsigma2(0, 1);
+// ...
+
+// B01：占据 (1,1),(1,3),(3,1),(3,3)
+M(1, 1) = w * B[0](0, 0);  M(1, 3) = w * B[0](0, 1);
+M(3, 1) = w * B[0](1, 0);  M(3, 3) = w * B[0](1, 1);
+// B12, B20 类似
+```
+
+**Step 4：通过 $\mathbf{U},\mathbf{V}$ 旋回世界坐标系**：
+
+$$
+\frac{\partial\mathbf{P}}{\partial\mathbf{F}}
+=
+(\mathbf{U}\otimes\mathbf{V})\,\mathbf{M}\,(\mathbf{U}\otimes\mathbf{V})^T.
+$$
+
+代码写成了四重循环：
+
+```cpp
+for (int i = 0; i < dim; i++)
+    for (int j = 0; j < dim; j++)
+        for (int r = 0; r < dim; r++)
+            for (int s = 0; s < dim; s++) {
+                // wdP_div_dF(ij, rs) = Σ_{ab} M(a,b) · U(i,a/dim)V(j,a%dim) · U(r,b/dim)V(s,b%dim)
+                // 只计算上三角，下三角通过对称性填充
+            }
+```
+
+> 这段循环本质上是在算矩阵乘法 $(\mathbf{U}\otimes\mathbf{V})\,\mathbf{M}\,(\mathbf{U}\otimes\mathbf{V})^T$，但因为 $\mathbf{M}$ 是稀疏的，代码直接展开非零项求和，避免显式构造 Kronecker 乘积。
+
+#### 从 $\partial\mathbf{P}/\partial\mathbf{F}$ 到单元 Hessian
+
+上面得到的是 $\mathbf{F}$ 空间里的 `9x9` 矩阵。牛顿法真正需要的是单元自由度
+
+$$
+\mathbf{x}_e = [x_0^T, x_1^T, x_2^T, x_3^T]^T \in \mathbb{R}^{12}
+$$
+
+上的 Hessian：
+
+$$
+\mathbf{H}_e
+=
+\frac{\partial^2 E_e}{\partial \mathbf{x}_e^2}
+\in \mathbb{R}^{12\times 12}.
+$$
+
+对应的链式法则就是 §0.6 的“三明治”公式：
+
+$$
+\mathbf{H}_e
+=
+\left(\frac{\partial \operatorname{vec}(\mathbf{F})}{\partial \mathbf{x}_e}\right)^T
+\left(\frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}\right)
+\left(\frac{\partial \operatorname{vec}(\mathbf{F})}{\partial \mathbf{x}_e}\right).
+$$
+
+记
+
+$$
+\mathbf{J}
+=
+\frac{\partial \operatorname{vec}(\mathbf{F})}{\partial \mathbf{x}_e},
+\qquad
+\mathbf{K}_F
+=
+\frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})},
+$$
+
+则
+
+$$
+\boxed{\mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J}}.
+$$
+
+#### `legacy` 路径：手写的 $\mathbf{J}^T \mathbf{K}_F \mathbf{J}$
+
+最早的实现并不显式构造 $\mathbf{J}`，而是用两次 `dF_div_dx_mult(...)` 完成这个“三明治”：
+
+```cpp
+IglUtils::dF_div_dx_mult<dim*dim>(wdP_div_dF.transpose(), A, wdP_div_dx, false);
 IglUtils::dF_div_dx_mult<dim*(dim+1)>(wdP_div_dx.transpose(), A, hessian, true);
 ```
 
-这两次调用实现了 §0.6 的三明治公式 $\frac{\partial^2 E_e}{\partial\mathbf{x}^2} = V_e \cdot \mathbf{J}^T \frac{\partial\mathbf{P}}{\partial\mathbf{F}} \mathbf{J}$，其中 $\mathbf{J} = \partial\mathbf{F}/\partial\mathbf{x}$。
+这两次调用分别对应：
+
+$$
+\mathbf{K}_F \mathbf{J},
+\qquad
+\mathbf{J}^T(\mathbf{K}_F \mathbf{J}).
+$$
+
+所以 `legacy` 数学上仍然是在算
+
+$$
+\mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J},
+$$
+
+只是实现方式是“手写展开”的乘法核。
+
+#### 用 $\mathbf{F} = \mathbf{X}\mathbf{G}$ 重写：`gop` 与 `kron`
+
+Lecture 2 前面已经说明过，如果把四面体四个顶点排成
+
+$$
+\mathbf{X} = [x_0,\ x_1,\ x_2,\ x_3] \in \mathbb{R}^{3\times 4},
+$$
+
+并定义
+
+$$
+\mathbf{G}
+=
+\begin{bmatrix}
+-\mathbf{1}^T\mathbf{A} \\
+\mathbf{A}
+\end{bmatrix},
+$$
+
+那么
+
+$$
+\mathbf{F} = \mathbf{X}\mathbf{G}.
+$$
+
+这时就可以显式构造
+
+$$
+\mathbf{J}
+=
+\frac{\partial \operatorname{vec}(\mathbf{F})}{\partial \mathbf{x}_e}
+$$
+
+或者利用 `G` 的块结构直接收缩。
+
+代码里对应两条等价路径：
+
+```cpp
+IglUtils::computeDeformationGradientOperator<dim>(A, G);
+IglUtils::assembleElasticityHessianGOperator<dim>(wdP_div_dF, G, hessian);
+IglUtils::assembleElasticityHessianKronecker<dim>(wdP_div_dF, G, hessian);
+```
+
+- `kron`：显式构造 `\mathbf{J}`，直接做
+  $$
+  \mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J}
+  $$
+- `gop`：不显式构造 `\mathbf{J}`，而是利用 `\mathbf{G}` 的行向量 `g_i^T` 做块收缩
+
+更具体地，`gop` 的单个条目可写成
+
+$$
+H_{(i,a),(j,c)}
+=
+g_i^T
+\left[
+\frac{\partial (wP_{ab})}{\partial F_{cd}}
+\right]_{b,d}
+g_j,
+$$
+
+它和显式的
+
+$$
+\mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J}
+$$
+
+严格等价，只是把整体矩阵乘法改写成了小块收缩。
+
+#### 一句话总结这三层对象
+
+这一段最容易混淆的是三个矩阵在不同空间里：
+
+| 数学对象 | 含义 | 代码变量 / 实现 |
+|---|---|---|
+| $$\frac{\partial^2\Psi}{\partial\boldsymbol{\sigma}^2}$$ | 奇异值空间 Hessian | `d2E_div_dsigma2` |
+| $$\frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}$$ | $\mathbf{F}$ 空间材料 Hessian | `wdP_div_dF` |
+| $$\frac{\partial^2 E_e}{\partial \mathbf{x}_e^2}$$ | 单元顶点空间 Hessian | `hessian` |
+
+`A+B` 分解负责从第一层走到第二层；`legacy` / `gop` / `kron` 负责从第二层走到第三层。
 
 ### 2.6 有限差分验证
 

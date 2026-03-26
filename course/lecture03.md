@@ -444,74 +444,41 @@ void FixedCoRotEnergy<dim>::compute_dE_div_dF(...) const
 
 **关键差异**：注意 Neo-Hookean 用 `FInvT /= J` 得到 $\mathbf{F}^{-T}$，而 Fixed Co-rotational **直接用余子矩阵** $J\mathbf{F}^{-T}$（因为公式本身就含 $J$）。
 
-### 2.5 A+B 分解的代码实现（对应 Lecture 2 §1.6 Step 4）
+### 2.5 Hessian 代码链放到 Lecture 2
 
-**关键代码**（`Energy.cpp` `compute_dP_div_dF()` 方法）：
+从这一课的定位来说，Hessian 相关内容最好分成两层看：
 
-**Step 1：计算 A 部分并做 SPD 投影**：
+1. **材料层**：Neo-Hookean / Fixed Co-rotational 分别给出
+   $$
+   \frac{\partial \Psi}{\partial \sigma},
+   \qquad
+   \frac{\partial^2 \Psi}{\partial \sigma^2},
+   \qquad
+   \alpha_{ij} \text{（B 块系数）}
+   $$
+2. **通用装配层**：基类 `Energy<dim>` 如何把这些量组装成
+   $$
+   \frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+   $$
+   再通过
+   $$
+   \mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J}
+   $$
+   变成单元 Hessian。
 
-```cpp
-// 从子类获取 σ 空间的一阶和二阶导数
-compute_dE_div_dsigma(sigma, u, lambda, dE_div_dsigma);    // ∂Ψ/∂σ
-compute_d2E_div_dsigma2(sigma, u, lambda, d2E_div_dsigma2); // ∂²Ψ/∂σ²  (= A)
-if (projectSPD) {
-    IglUtils::makePD(d2E_div_dsigma2);  // 将 A 投影到半正定锥
-}
-```
+第二层本质上不依赖具体材料，而是 Lecture 2 里“谱 Hessian + 链式法则”的通用内容。因此这部分已经统一移到 `lecture02`：
 
-**Step 2：计算 B 部分**（三对奇异值各一个 $2\times 2$ 矩阵）：
+- A+B 分解如何得到
+  $$
+  \frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
+  $$
+- 为什么 `legacy` / `gop` / `kron` 都是在实现
+  $$
+  \mathbf{H}_e = \mathbf{J}^T \mathbf{K}_F \mathbf{J}
+  $$
+- `G` 算子和 Kronecker 写法为什么等价
 
-```cpp
-for (int cI = 0; cI < Cdim2; cI++) {  // Cdim2 = 3（3D 时有 3 对）
-    int cI_post = (cI + 1) % dim;
-
-    // β = (∂Ψ/∂σᵢ + ∂Ψ/∂σⱼ) / (2(σᵢ + σⱼ))   (Lecture 2 §1.6 Step 4 通用公式)
-    double rightCoef = dE_div_dsigma[cI] + dE_div_dsigma[cI_post];
-    double sum_sigma = sigma[cI] + sigma[cI_post];
-    if (sum_sigma < 1e-6) {
-        rightCoef /= 2.0 * 1e-6;       // 安全截断，防止除零
-    } else {
-        rightCoef /= 2.0 * sum_sigma;
-    }
-
-    const double& leftCoef = BLeftCoef[cI];  // α（由子类提供）
-    B[cI](0, 0) = B[cI](1, 1) = leftCoef + rightCoef;  // α + β
-    B[cI](0, 1) = B[cI](1, 0) = leftCoef - rightCoef;  // α - β
-    if (projectSPD) {
-        IglUtils::makePD2d(B[cI]);    // 每个 2×2 块单独做 SPD 投影
-    }
-}
-```
-
-**Step 3：将 A、B 填入 $9\times 9$ 矩阵 M**：
-
-```cpp
-Eigen::Matrix<double, 9, 9> M;
-M.setZero();
-// A 部分：占据位置 (0,0),(0,4),(0,8),(4,0),(4,4),(4,8),(8,0),(8,4),(8,8)
-M(0, 0) = w * d2E_div_dsigma2(0, 0);
-M(0, 4) = w * d2E_div_dsigma2(0, 1);
-// ... 共 9 个位置
-
-// B01：占据 (1,1),(1,3),(3,1),(3,3)
-M(1, 1) = w * B[0](0, 0);  M(1, 3) = w * B[0](0, 1);
-M(3, 1) = w * B[0](1, 0);  M(3, 3) = w * B[0](1, 1);
-// B12, B20 类似
-```
-
-**Step 4：旋转回全局坐标系** $\frac{\partial\mathbf{P}}{\partial\mathbf{F}} = (\mathbf{U}\otimes\mathbf{V})\mathbf{M}(\mathbf{U}\otimes\mathbf{V})^T$：
-
-```cpp
-for (int i = 0; i < dim; i++)
-    for (int j = 0; j < dim; j++)
-        for (int r = 0; r < dim; r++)
-            for (int s = 0; s < dim; s++) {
-                // wdP_div_dF(ij, rs) = Σ_{ab} M(a,b) · U(i,a/dim)V(j,a%dim) · U(r,b/dim)V(s,b%dim)
-                // 只计算上三角，下三角通过对称性填充
-            }
-```
-
-> 这个四重循环实质上是在计算矩阵乘法 $(\mathbf{U}\otimes\mathbf{V})\mathbf{M}(\mathbf{U}\otimes\mathbf{V})^T$，但由于 $\mathbf{M}$ 是稀疏的（只有 A 的 9 个位置和 B 的 12 个位置非零），代码直接枚举非零项进行求和，避免了完整的 $9\times 9 \times 9\times 9$ 乘法。
+本课保留材料模型本身，即“往 A 和 B 里填什么数”；通用 Hessian 代码链请直接看 Lecture 2 §2.5。
 
 ### 2.6 材料配置与选择
 
