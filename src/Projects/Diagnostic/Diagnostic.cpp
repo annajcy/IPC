@@ -198,7 +198,7 @@ public:
             switch (diagMode) {
 
             case 11: { // a unit test for computing dE/dsigma
-                std::vector<Energy<DIM>*> e;
+                std::vector<IsotropicEnergy<DIM>*> e;
                 e.emplace_back(new FixedCoRotEnergy<DIM>);
                 e.emplace_back(new NeoHookeanEnergy<DIM>);
                 for (const auto eI : e) {

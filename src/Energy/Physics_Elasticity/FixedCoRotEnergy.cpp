@@ -6,7 +6,6 @@
 //
 
 #include "FixedCoRotEnergy.hpp"
-#include "IglUtils.hpp"
 #include "Timer.hpp"
 
 #ifdef USE_TBB
@@ -16,47 +15,6 @@
 extern Timer timer_temp;
 
 namespace IPC {
-
-template <int dim>
-void FixedCoRotEnergy<dim>::computeEnergyVal(const Mesh<dim>& data, int redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    double& energyVal) const
-{
-    Base::computeEnergyValBySVD(data, redoSVD, svd, F, coef, energyVal);
-}
-template <int dim>
-void FixedCoRotEnergy<dim>::computeGradient(const Mesh<dim>& data, bool redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    Eigen::VectorXd& gradient,
-    bool projectDBC) const
-{
-    Base::computeGradientByPK(data, redoSVD, svd, F, coef, gradient, projectDBC);
-}
-template <int dim>
-void FixedCoRotEnergy<dim>::computeHessian(const Mesh<dim>& data, bool redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    LinSysSolver<Eigen::VectorXi, Eigen::VectorXd>* linSysSolver,
-    bool projectSPD,
-    bool projectDBC) const
-{
-    Base::computeHessianByPK(data, redoSVD, svd, F, coef, linSysSolver, projectSPD, projectDBC);
-}
-
-template <int dim>
-void FixedCoRotEnergy<dim>::getEnergyValPerElem(const Mesh<dim>& data,
-    Eigen::VectorXd& energyValPerElem,
-    bool uniformWeight) const
-{
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>> svd(data.F.rows());
-    std::vector<Eigen::Matrix<double, dim, dim>> F(data.F.rows());
-    Energy<dim>::getEnergyValPerElemBySVD(data, true, svd, F, energyValPerElem, uniformWeight);
-}
 
 template <int dim>
 void FixedCoRotEnergy<dim>::compute_E(const Eigen::Matrix<double, dim, 1>& singularValues,
@@ -142,17 +100,6 @@ void FixedCoRotEnergy<dim>::compute_BLeftCoef(const Eigen::Matrix<double, dim, 1
     }
 }
 template <int dim>
-void FixedCoRotEnergy<dim>::compute_dE_div_dF(const Eigen::Matrix<double, dim, dim>& F,
-    const AutoFlipSVD<Eigen::Matrix<double, dim, dim>>& svd,
-    double u, double lambda,
-    Eigen::Matrix<double, dim, dim>& dE_div_dF) const
-{
-    Eigen::Matrix<double, dim, dim> JFInvT;
-    IglUtils::computeCofactorMtr(F, JFInvT);
-    dE_div_dF = (u * 2 * (F - svd.matrixU() * svd.matrixV().transpose()) + lambda * (svd.singularValues().prod() - 1) * JFInvT);
-}
-
-template <int dim>
 void FixedCoRotEnergy<dim>::checkEnergyVal(const Mesh<dim>& data) const // check with isometric case
 {
     std::cout << "check energyVal computation..." << std::endl;
@@ -171,7 +118,7 @@ void FixedCoRotEnergy<dim>::checkEnergyVal(const Mesh<dim>& data) const // check
 
 template <int dim>
 FixedCoRotEnergy<dim>::FixedCoRotEnergy(void)
-    : Energy<dim>(false)
+    : IsotropicEnergy<dim>(false)
 {
 }
 

@@ -2189,7 +2189,7 @@ $$
 \frac{g_i+g_j}{2(\sigma_i+\sigma_j)},
 $$
 
-见 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L504)。
+见 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L387)。
 
 而代码里的 `leftCoef` 则对应 $\alpha_{ij}$。在很多材料里它也能写成
 
@@ -2385,7 +2385,7 @@ $$
   $$
   计算得到
 
-所以 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L500) 里的
+所以 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L380) 里的
 
 $$
 \mathbf{B}_{ij}
@@ -2679,7 +2679,7 @@ $$
 \mathbf B_{31}\text{ 放在 }(2,6).
 $$
 
-这正对应 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L522) 后面的填充方式。你看到的那些散落索引，不是额外技巧，而只是“块对角矩阵在 $\operatorname{vec}_r$ 坐标顺序下的展开”。
+这正对应 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L405) 后面的填充方式。你看到的那些散落索引，不是额外技巧，而只是“块对角矩阵在 $\operatorname{vec}_r$ 坐标顺序下的展开”。
 
 ### 5.6 一定要分清的三个对象
 
@@ -2870,7 +2870,7 @@ $$
 \beta_{31}=\frac{5\mu+\lambda L}{12}.
 $$
 
-于是根据 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L500)，
+于是根据 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L380)，
 
 $$
 \mathbf{B}_{ij}
@@ -3090,7 +3090,7 @@ $$
   (2,6)
   $$
 
-这就是代码里 $M$ 的布局来源。它不是某种优化技巧先决定的，而是数学分解先决定的。你在 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L548) 里会看到这最后一块的注释写成 `B20`，那只是因为代码内部按零基索引把它记成 $(2,0)$ 这一对；按我们这里的数学记号，它对应的仍然是 $B_{31}$ / $(E_{13},E_{31})$ 这对子空间。
+这就是代码里 $M$ 的布局来源。它不是某种优化技巧先决定的，而是数学分解先决定的。你在 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L435) 里会看到这最后一块的注释仍然对应零基索引的 `(2,0)` 那一对；按我们这里的数学记号，它对应的仍然是 $B_{31}$ / $(E_{13},E_{31})$ 这对子空间。
 
 ### 6.5 一句话压缩 A+B 分解
 
@@ -3237,7 +3237,7 @@ $$
 
 ### 8.2 `compute_dP_div_dF(...)` 在做什么
 
-在 [Energy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.cpp#L480) 的 `compute_dP_div_dF(...)` 里，代码正是在做这条链：
+在 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L362) 的 `compute_dP_div_dF(...)` 里，代码正是在做这条链：
 
 $$
 \frac{\partial \Psi}{\partial \boldsymbol{\sigma}},

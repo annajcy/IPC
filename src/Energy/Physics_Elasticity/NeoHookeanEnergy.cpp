@@ -6,50 +6,7 @@
 //
 
 #include "NeoHookeanEnergy.hpp"
-#include "IglUtils.hpp"
-
 namespace IPC {
-
-template <int dim>
-void NeoHookeanEnergy<dim>::computeEnergyVal(const Mesh<dim>& data, int redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    double& energyVal) const
-{
-    Base::computeEnergyValBySVD(data, redoSVD, svd, F, coef, energyVal);
-}
-template <int dim>
-void NeoHookeanEnergy<dim>::computeGradient(const Mesh<dim>& data, bool redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    Eigen::VectorXd& gradient,
-    bool projectDBC) const
-{
-    Base::computeGradientByPK(data, redoSVD, svd, F, coef, gradient, projectDBC);
-}
-template <int dim>
-void NeoHookeanEnergy<dim>::computeHessian(const Mesh<dim>& data, bool redoSVD,
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>>& svd,
-    std::vector<Eigen::Matrix<double, dim, dim>>& F,
-    double coef,
-    LinSysSolver<Eigen::VectorXi, Eigen::VectorXd>* linSysSolver,
-    bool projectSPD,
-    bool projectDBC) const
-{
-    Base::computeHessianByPK(data, redoSVD, svd, F, coef, linSysSolver, projectSPD, projectDBC);
-}
-
-template <int dim>
-void NeoHookeanEnergy<dim>::getEnergyValPerElem(const Mesh<dim>& data,
-    Eigen::VectorXd& energyValPerElem,
-    bool uniformWeight) const
-{
-    std::vector<AutoFlipSVD<Eigen::Matrix<double, dim, dim>>> svd(data.F.rows());
-    std::vector<Eigen::Matrix<double, dim, dim>> F(data.F.rows());
-    Energy<dim>::getEnergyValPerElemBySVD(data, true, svd, F, energyValPerElem, uniformWeight);
-}
 
 template <int dim>
 void NeoHookeanEnergy<dim>::compute_E(const Eigen::Matrix<double, dim, 1>& singularValues,
@@ -122,7 +79,7 @@ void NeoHookeanEnergy<dim>::compute_BLeftCoef(const Eigen::Matrix<double, dim, 1
         return;
     }
 
-    //TODO: right coef also has analytical form
+    // TODO: right coef also has analytical form
     const double sigmaProd = singularValues.prod();
     if constexpr (dim == 2) {
         BLeftCoef[0] = (u + (u - lambda * std::log(sigmaProd)) / sigmaProd) / 2.0;
@@ -134,24 +91,6 @@ void NeoHookeanEnergy<dim>::compute_BLeftCoef(const Eigen::Matrix<double, dim, 1
         BLeftCoef[2] = (u + middle / singularValues[2] / singularValues[0]) / 2.0;
     }
 }
-template <int dim>
-void NeoHookeanEnergy<dim>::compute_dE_div_dF(const Eigen::Matrix<double, dim, dim>& F,
-    const AutoFlipSVD<Eigen::Matrix<double, dim, dim>>& svd,
-    double u, double lambda,
-    Eigen::Matrix<double, dim, dim>& dE_div_dF) const
-{
-    if (u == 0.0 && lambda == 0.0) {
-        dE_div_dF.setZero();
-        return;
-    }
-
-    const double J = svd.singularValues().prod();
-    Eigen::Matrix<double, dim, dim> FInvT;
-    IglUtils::computeCofactorMtr(F, FInvT);
-    FInvT /= J;
-    dE_div_dF = u * (F - FInvT) + lambda * std::log(J) * FInvT;
-}
-
 template <int dim>
 void NeoHookeanEnergy<dim>::checkEnergyVal(const Mesh<dim>& data) const // check with isometric case
 {
@@ -171,7 +110,7 @@ void NeoHookeanEnergy<dim>::checkEnergyVal(const Mesh<dim>& data) const // check
 
 template <int dim>
 NeoHookeanEnergy<dim>::NeoHookeanEnergy(void)
-    : Energy<dim>(true)
+    : IsotropicEnergy<dim>(true)
 {
 }
 

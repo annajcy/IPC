@@ -1,7 +1,7 @@
 # 第 3 课：超弹性材料模型——Neo-Hookean 与 Fixed Co-rotational
 
 > **所属部分**：第一部分 · 问题定义与连续介质力学基础
-> **关键文件**：`src/Energy/Physics_Elasticity/NeoHookeanEnergy.hpp/cpp`, `src/Energy/Physics_Elasticity/FixedCoRotEnergy.hpp/cpp`
+> **关键文件**：`src/Energy/IsotropicEnergy.hpp/cpp`, `src/Energy/Physics_Elasticity/NeoHookeanEnergy.hpp/cpp`, `src/Energy/Physics_Elasticity/FixedCoRotEnergy.hpp/cpp`
 > **论文对应**：Section 7 (Evaluation) 中材料参数的使用
 > **补充阅读**：Ogden, "Non-Linear Elastic Deformations"；Sifakis & Barbic, "FEM Simulation of 3D Deformable Solids" 第 5 章
 
@@ -31,7 +31,7 @@ $$\mathbf{P} = \frac{\partial\Psi}{\partial\mathbf{F}}$$
 
 $$\Psi(\mathbf{F}) = \hat{\Psi}(\sigma_1, \sigma_2, \sigma_3)$$
 
-这意味着我们只需在**奇异值空间**中定义材料行为（一个 3 变量的标量函数），然后通过 Lecture 2 §1.6 的链式法则自动转换到顶点空间。这是 IPC 代码架构的核心设计思想——基类处理链式法则，子类只需实现 $\hat{\Psi}(\sigma)$ 及其导数。
+这意味着我们只需在**奇异值空间**中定义材料行为（一个 3 变量的标量函数），然后通过 Lecture 2 §1.6 的链式法则自动转换到顶点空间。这是 IPC 代码架构的核心设计思想——`IsotropicEnergy` 处理中间的谱链路与链式法则，材料子类只需实现 $\hat{\Psi}(\sigma)$ 及其导数。
 
 ### 1.2 Lamé 参数与工程量
 
@@ -273,7 +273,7 @@ Lecture 2 现在已经把这一层的数学细节展开，包括：
 
 - §1.3.4 / §1.4.3 给出材料特定的 $\partial^2\Psi/\partial\sigma^2$
 - 子类还需要提供 B 块里的材料相关系数 $\alpha_{ij}$（代码中是 `compute_BLeftCoef()`）
-- 基类 `Energy<dim>` 再把这些量组装成完整的 `dP/dF`
+- `IsotropicEnergy<dim>` 再把这些量组装成完整的 `dP/dF`
 
 也就是说，Lecture 2 负责解释**为什么 A+B 分解成立**，本课负责解释**不同材料往 A 和 B 里填什么数**。
 
@@ -288,46 +288,55 @@ Lecture 2 现在已经把这一层的数学细节展开，包括：
 **类层次结构**（Template Method 设计模式）：
 
 ```
-Energy<dim>（基类）
-├── compute_E(σ)                     [纯虚函数：子类实现]
-├── compute_dE_div_dsigma(σ)         [纯虚函数：子类实现]
-├── compute_d2E_div_dsigma2(σ)       [纯虚函数：子类实现]
-├── compute_BLeftCoef(σ)             [纯虚函数：子类实现，提供 B 块材料系数]
-├── compute_dE_div_dF(F, svd)        [纯虚函数：子类可选实现]
-├── compute_dP_div_dF(svd)           [基类统一实现：Lecture 2 §1.6 Step 4 的 A+B 分解]
-├── computeEnergyValBySVD()          [基类模板方法：遍历单元 → 调用 compute_E]
-├── computeGradientByPK()            [基类模板方法：遍历单元 → 调用 compute_dE_div_dF → 装配]
-└── computeHessianByPK()             [基类模板方法：遍历单元 → 调用 compute_dP_div_dF → 装配]
+Energy<dim>（通用基类）
+├── computeEnergyVal(...)            [纯虚接口：总能量]
+├── computeGradient(...)             [纯虚接口：全局梯度]
+├── computeHessian(...)              [纯虚接口：全局 Hessian]
+├── checkGradient() / checkHessian() [通用有限差分验证]
+└── filterStepSize()                 [通用步长 safeguard]
 
-NeoHookeanEnergy<dim>（子类）          FixedCoRotEnergy<dim>（子类）
-├── compute_E(σ): §1.3.1              ├── compute_E(σ): §1.4.1
-├── compute_dE_div_dsigma(σ): §1.3.2  ├── compute_dE_div_dsigma(σ): §1.4.2
-├── compute_d2E_div_dsigma2(σ): §1.3.4├── compute_d2E_div_dsigma2(σ): §1.4.3
+IsotropicEnergy<dim>（各向同性谱材料基类）
+├── compute_E(σ)                     [纯虚函数：材料子类实现]
+├── compute_dE_div_dsigma(σ)         [纯虚函数：材料子类实现]
+├── compute_d2E_div_dsigma2(σ)       [纯虚函数：材料子类实现]
+├── compute_BLeftCoef(σ)             [纯虚函数：材料子类实现，提供 B 块材料系数]
+├── compute_dE_div_dF(F, svd)        [默认实现：U diag(dE/dσ) Vᵀ]
+├── compute_dP_div_dF(svd)           [统一实现：Lecture 2 §1.6 Step 4 的 A+B 分解]
+├── computeEnergyValBySVD()          [模板方法：遍历单元 → 调用 compute_E]
+├── computeGradientByPK()            [模板方法：遍历单元 → 调用 compute_dE_div_dF → 装配]
+└── computeHessianByPK()             [模板方法：遍历单元 → 调用 compute_dP_div_dF → 装配]
+
+NeoHookeanEnergy<dim>（子类）            FixedCoRotEnergy<dim>（子类）
+├── compute_E(σ): §1.3.1                ├── compute_E(σ): §1.4.1
+├── compute_dE_div_dsigma(σ): §1.3.2    ├── compute_dE_div_dsigma(σ): §1.4.2
+├── compute_d2E_div_dsigma2(σ): §1.3.4  ├── compute_d2E_div_dsigma2(σ): §1.4.3
 ├── compute_BLeftCoef(σ): 见 Lecture 2 §1.6 Step 4  ├── compute_BLeftCoef(σ): 见 Lecture 2 §1.6 Step 4
-├── compute_dE_div_dF(F): §1.3.3 ✓   ├── compute_dE_div_dF(F): §1.4.2 ✓
-└── 构造函数: Energy(true)             └── 构造函数: Energy(false)
+└── 构造函数: IsotropicEnergy(true)     └── 构造函数: IsotropicEnergy(false)
 ```
 
 **关键设计决策**：
-- 基类 `Energy<dim>` 实现了**通用的计算框架**（遍历单元、SVD 分解、A+B 组装、装配到全局），子类只需提供**材料特定的公式**（$\Psi$ 及其导数）。
+- `Energy<dim>` 现在只保留真正通用的“总能量 / 全局梯度 / 全局 Hessian”接口。
+- `IsotropicEnergy<dim>` 统一承接**各向同性谱材料**的计算框架：遍历单元、SVD 分解、A+B 组装、装配到全局。
+- 具体材料子类只需提供**谱空间里的材料公式**（$\Psi$ 及其导数）；$\mathbf{P}=\partial\Psi/\partial\mathbf{F}$ 由 `IsotropicEnergy` 默认通过 $U \operatorname{diag}(dE/d\sigma) V^T$ 旋回得到。
 - 构造函数参数 `needElemInvSafeGuard`：Neo-Hookean 传 `true`（因为 $\ln J$ 要求 $J > 0$，需要在线搜索中保证不反转），Fixed Co-rotational 传 `false`。
 
 **调用链**（以梯度计算为例）：
 
 ```
-NeoHookeanEnergy::computeGradient()
-  → Base::computeGradientByPK(data, svd, F, coef, gradient)
+IsotropicEnergy::computeGradient()
+  → computeGradientByPK(data, svd, F, coef, gradient)
     → [并行遍历每个单元 e]
        → IglUtils::computeDeformationGradient(data, e, F[e])     // 计算 F
        → AutoFlipSVD(F[e])                                        // SVD 分解
-       → this->compute_dE_div_dF(F[e], svd[e], u[e], λ[e], P)   // 子类：P = ∂Ψ/∂F
+       → IsotropicEnergy::compute_dE_div_dF(F[e], svd[e], u[e], λ[e], P)
+           = U_e · diag(∂Ψ/∂σ) · V_e^T
        → IglUtils::dF_div_dx_mult(P, data, e, gradient_e)        // P → ∂E/∂x（Lecture 2 §1.6 Step 3）
     → [装配到全局梯度向量]
 ```
 
 ### 2.2 Neo-Hookean 能量计算（对应 §1.3.1）
 
-**关键代码**（`NeoHookeanEnergy.cpp` lines 63-74）：
+**关键代码**（`NeoHookeanEnergy.cpp`）：
 
 ```cpp
 void NeoHookeanEnergy<dim>::compute_E(
@@ -353,7 +362,7 @@ $$-\left(\mu - \frac{\lambda}{2}\ln J\right)\ln J = -\mu\ln J + \frac{\lambda}{2
 
 ### 2.3 Neo-Hookean 梯度计算（对应 §1.3.2 和 §1.3.3）
 
-**$\sigma$ 空间梯度**（`NeoHookeanEnergy.cpp` lines 79-96）：
+**$\sigma$ 空间梯度**（`NeoHookeanEnergy.cpp`）：
 
 ```cpp
 void NeoHookeanEnergy<dim>::compute_dE_div_dsigma(
@@ -371,30 +380,45 @@ void NeoHookeanEnergy<dim>::compute_dE_div_dsigma(
 }
 ```
 
-**$\mathbf{F}$ 空间 PK1 应力**（`NeoHookeanEnergy.cpp` lines 139-153）：
+**$\mathbf{F}$ 空间 PK1 应力**（现在由 [IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L349) 默认实现）：
 
 ```cpp
-void NeoHookeanEnergy<dim>::compute_dE_div_dF(
+void IsotropicEnergy<dim>::compute_dE_div_dF(
     const Eigen::Matrix<double, dim, dim>& F,
     const AutoFlipSVD<Eigen::Matrix<double, dim, dim>>& svd,
     double u, double lambda,
     Eigen::Matrix<double, dim, dim>& dE_div_dF) const
 {
-    const double J = svd.singularValues().prod();                    // J = det(F)
-    Eigen::Matrix<double, dim, dim> FInvT;
-    IglUtils::computeCofactorMtr(F, FInvT);                         // FInvT = cof(F) = J·F⁻ᵀ
-    FInvT /= J;                                                      // FInvT = F⁻ᵀ
-    dE_div_dF = u * (F - FInvT) + lambda * std::log(J) * FInvT;    // §1.3.3: P = μ(F - F⁻ᵀ) + λlnJ·F⁻ᵀ
+    Eigen::Matrix<double, dim, 1> dE_div_dsigma;
+    compute_dE_div_dsigma(svd.singularValues(), u, lambda, dE_div_dsigma);
+    dE_div_dF = svd.matrixU() * dE_div_dsigma.asDiagonal() * svd.matrixV().transpose();
 }
 ```
 
-**实现细节**：
-- `computeCofactorMtr(F, A)` 计算的是余子矩阵 $\text{cof}(\mathbf{F}) = J\mathbf{F}^{-T}$，**不需要矩阵求逆**——直接用叉积公式（3D）或换位公式（2D）计算。除以 $J$ 后得到 $\mathbf{F}^{-T}$。
-- 为什么不直接 `F.inverse().transpose()`？余子矩阵公式在 $J$ 接近零时数值更稳定。
+对 Neo-Hookean，把 §1.3.2 的
+$$
+\frac{\partial \Psi}{\partial \sigma_i}
+=
+\mu\left(\sigma_i - \frac{1}{\sigma_i}\right)
++ \lambda \frac{\ln J}{\sigma_i}
+$$
+代回
+$$
+\mathbf{P}=U\,\operatorname{diag}\!\left(\frac{\partial \Psi}{\partial \sigma}\right)V^T
+$$
+后，就会恢复成熟悉的闭式公式：
+$$
+\mathbf{P}
+=
+\mu(\mathbf{F} - \mathbf{F}^{-T})
++ \lambda \ln J\,\mathbf{F}^{-T}.
+$$
+
+也就是说，**Neo-Hookean 不再在子类里手写 `dE/dF`，但数学上得到的 $\mathbf{P}$ 完全相同。**
 
 ### 2.4 Fixed Co-rotational 能量与梯度（对应 §1.4）
 
-**能量**（`FixedCoRotEnergy.cpp` lines 68-74）：
+**能量**（`FixedCoRotEnergy.cpp`）：
 
 ```cpp
 void FixedCoRotEnergy<dim>::compute_E(
@@ -410,7 +434,7 @@ void FixedCoRotEnergy<dim>::compute_E(
 }
 ```
 
-**$\sigma$ 空间梯度**（`FixedCoRotEnergy.cpp` lines 78-99）：
+**$\sigma$ 空间梯度**（`FixedCoRotEnergy.cpp`）：
 
 ```cpp
 void FixedCoRotEnergy<dim>::compute_dE_div_dsigma(...) const
@@ -429,20 +453,30 @@ void FixedCoRotEnergy<dim>::compute_dE_div_dsigma(...) const
 }
 ```
 
-**PK1 应力**（`FixedCoRotEnergy.cpp` lines 145-153）：
+**PK1 应力**（同样由 `IsotropicEnergy::compute_dE_div_dF()` 默认实现）：
 
 ```cpp
-void FixedCoRotEnergy<dim>::compute_dE_div_dF(...) const
-{
-    Eigen::Matrix<double, dim, dim> JFInvT;
-    IglUtils::computeCofactorMtr(F, JFInvT);                    // cof(F) = J·F⁻ᵀ（不除以 J！）
-    dE_div_dF = u * 2 * (F - svd.matrixU() * svd.matrixV().transpose())  // 2μ(F - R)
-                + lambda * (svd.singularValues().prod() - 1) * JFInvT;    // + λ(J-1)·J·F⁻ᵀ
-    // 对应 §1.4.2 F 空间公式
-}
+compute_dE_div_dsigma(svd.singularValues(), u, lambda, dE_div_dsigma);
+dE_div_dF = svd.matrixU() * dE_div_dsigma.asDiagonal() * svd.matrixV().transpose();
 ```
 
-**关键差异**：注意 Neo-Hookean 用 `FInvT /= J` 得到 $\mathbf{F}^{-T}$，而 Fixed Co-rotational **直接用余子矩阵** $J\mathbf{F}^{-T}$（因为公式本身就含 $J$）。
+对 Fixed Co-rotational，把
+$$
+\frac{\partial \Psi}{\partial \sigma_i}
+=
+2\mu(\sigma_i - 1) + \lambda(J-1)\prod_{j\ne i}\sigma_j
+$$
+旋回到 $\mathbf{F}$ 空间后，会得到与旧实现等价的闭式形式：
+$$
+\mathbf{P}
+=
+2\mu(\mathbf{F} - \mathbf{R})
++ \lambda (J-1)\,J\mathbf{F}^{-T},
+\qquad
+\mathbf{R}=UV^T.
+$$
+
+所以重构后的代码结构是：**材料子类只负责谱导数；`IsotropicEnergy` 统一负责把它们变成 PK1 应力。**
 
 ### 2.5 Hessian 代码链放到 Lecture 2
 
@@ -456,7 +490,7 @@ void FixedCoRotEnergy<dim>::compute_dE_div_dF(...) const
    \qquad
    \alpha_{ij} \text{（B 块系数）}
    $$
-2. **通用装配层**：基类 `Energy<dim>` 如何把这些量组装成
+2. **通用装配层**：`IsotropicEnergy<dim>` 如何把这些量组装成
    $$
    \frac{\partial \operatorname{vec}(w\mathbf{P})}{\partial \operatorname{vec}(\mathbf{F})}
    $$
@@ -482,7 +516,7 @@ void FixedCoRotEnergy<dim>::compute_dE_div_dF(...) const
 
 ### 2.6 材料配置与选择
 
-**配置定义**（`Config.hpp` lines 23-25, 92-93）：
+**配置定义**（`Config.hpp`）：
 
 ```cpp
 enum EnergyType { ET_NH, ET_FCR };   // 两种可选模型
@@ -490,7 +524,7 @@ double YM = 1e5, PR = 0.4;           // 默认：杨氏模量 10⁵，泊松比 
 EnergyType energyType = ET_NH;        // 默认使用 Neo-Hookean
 ```
 
-**Lamé 参数计算**（`Mesh.cpp` lines 661-664）：
+**Lamé 参数计算**（`Mesh.cpp`）：
 
 ```cpp
 void Mesh<dim>::setLameParam(double YM, double PR)
@@ -502,7 +536,7 @@ void Mesh<dim>::setLameParam(double YM, double PR)
 
 注意 `u` 和 `lambda` 是**逐单元**的向量（`VectorXd`），支持不同单元使用不同材料参数（通过 `componentMaterial` 机制）。
 
-**运行时实例化**（`main.cpp` lines 1384-1392）：
+**运行时实例化**（`main.cpp`）：
 
 ```cpp
 switch (config.energyType) {
@@ -526,8 +560,8 @@ PR 0.4             # 泊松比
 ### 2.7 构造函数参数 `needElemInvSafeGuard` 的含义
 
 ```cpp
-NeoHookeanEnergy<dim>::NeoHookeanEnergy(void) : Energy<dim>(true) {}   // NH: true
-FixedCoRotEnergy<dim>::FixedCoRotEnergy(void) : Energy<dim>(false) {}  // FCR: false
+NeoHookeanEnergy<dim>::NeoHookeanEnergy(void) : IsotropicEnergy<dim>(true) {}   // NH: true
+FixedCoRotEnergy<dim>::FixedCoRotEnergy(void) : IsotropicEnergy<dim>(false) {}  // FCR: false
 ```
 
 这个布尔值控制的是**线搜索中的安全步长过滤**（`filterStepSize()`）：
@@ -538,7 +572,10 @@ FixedCoRotEnergy<dim>::FixedCoRotEnergy(void) : Energy<dim>(false) {}  // FCR: f
 
 ### 2.8 有限差分验证
 
-基类提供了完整的有限差分验证方法（`Energy.hpp`）：
+通用验证和谱导数验证现在分在两层：
+
+- [Energy.hpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/Energy.hpp) 保留通用的 `checkGradient()`、`checkHessian()`
+- [IsotropicEnergy.hpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.hpp) 提供谱材料专属的导数 unit test
 
 ```cpp
 virtual void checkGradient(const Mesh<dim>& data) const;   // 验证：∇E ≈ (E(x+εeᵢ) - E(x-εeᵢ))/(2ε)
@@ -598,6 +635,43 @@ IPC 论文的核心贡献在接触处理，材料模型是"插口"而非创新�
    - 对比大变形下两种模型的体积保持能力
    - 将 `YM` 从默认值 $10^5$ 改为 $10^3$，观察变形行为变化
    - 将 `PR` 改为 $0.49$，观察近不可压缩行为
+
+   可直接使用下面的命令：
+
+   ```bash
+   # 首次运行前先编译
+   ./build_local.sh
+
+   # 复制一份脚本，分别测试 NH 和 FCR
+   cp input/tutorialExamples/2cubesFall.txt /tmp/2cubesFall_NH.txt
+   cp input/tutorialExamples/2cubesFall.txt /tmp/2cubesFall_FCR.txt
+   ```
+
+   然后分别把两份脚本中的
+
+   ```text
+   energy NH
+   ```
+
+   和
+
+   ```text
+   energy FCR
+   ```
+
+   配好，再离线运行：
+
+   ```bash
+   ./build/IPC_bin 100 /tmp/2cubesFall_NH.txt
+   ./build/IPC_bin 100 /tmp/2cubesFall_FCR.txt
+   ```
+
+   如果你想打开 viewer 而不是离线跑，把 `100` 改成 `10`：
+
+   ```bash
+   ./build/IPC_bin 10 /tmp/2cubesFall_NH.txt
+   ./build/IPC_bin 10 /tmp/2cubesFall_FCR.txt
+   ```
 
 ---
 

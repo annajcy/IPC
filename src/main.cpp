@@ -1417,7 +1417,9 @@ int main(int argc, char* argv[])
         break;
     }
     for (auto* energyTerm : energyTerms) {
-        energyTerm->setElasticHessianKernel(elasticKernel);
+        if (auto* isotropicEnergy = dynamic_cast<IPC::IsotropicEnergy<DIM>*>(energyTerm)) {
+            isotropicEnergy->setElasticHessianKernel(elasticKernel);
+        }
     }
     //        energyTerms.back()->checkEnergyVal(*triSoup[0]);
     //        energyTerms.back()->checkGradient(*triSoup[0]);

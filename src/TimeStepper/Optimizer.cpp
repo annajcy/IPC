@@ -17,6 +17,7 @@
 #include "BarrierFunctions.hpp"
 #include "Timer.hpp"
 #include "CCDUtils.hpp"
+#include "IsotropicEnergy.hpp"
 
 #include <igl/avg_edge_length.h>
 #include <igl/face_areas.h>
@@ -2693,8 +2694,10 @@ bool Optimizer<dim>::lineSearch(double& stepSize,
     // Mesh<dim> temp = result; // TEST
 
     if (outputLineSearch) {
+        const auto* isotropicEnergy = dynamic_cast<const IsotropicEnergy<dim>*>(energyTerms[0]);
+        assert(isotropicEnergy && "line search per-element energy output requires isotropic energy");
         Eigen::VectorXd energyValPerElem;
-        energyTerms[0]->getEnergyValPerElemBySVD(result, false, svd, F,
+        isotropicEnergy->getEnergyValPerElemBySVD(result, false, svd, F,
             energyValPerElem, false);
         IglUtils::writeVectorToFile(outputFolderPath + "E0.txt", energyValPerElem);
     }
@@ -2746,8 +2749,10 @@ bool Optimizer<dim>::lineSearch(double& stepSize,
     //        computeGradient(testingData, testingG);
 
     if (outputLineSearch) {
+        const auto* isotropicEnergy = dynamic_cast<const IsotropicEnergy<dim>*>(energyTerms[0]);
+        assert(isotropicEnergy && "line search per-element energy output requires isotropic energy");
         Eigen::VectorXd energyValPerElem;
-        energyTerms[0]->getEnergyValPerElemBySVD(result, false, svd, F,
+        isotropicEnergy->getEnergyValPerElemBySVD(result, false, svd, F,
             energyValPerElem, false);
         IglUtils::writeVectorToFile(outputFolderPath + "E.txt", energyValPerElem);
     }
@@ -3058,7 +3063,7 @@ void Optimizer<dim>::saveStatus(const std::string& appendStr)
         for (int compI = 0; compI < result.componentCoDim.size(); ++compI) {
             if (result.componentCoDim[compI] == 0) {
                 for (int vI = result.componentNodeRange[compI];
-                     vI < result.componentNodeRange[compI + 1]; ++vI) {
+                    vI < result.componentNodeRange[compI + 1]; ++vI) {
                     fprintf(out, "v %le %le %le\n", result.V(vI, 0), result.V(vI, 1), result.V(vI, 2));
                 }
             }
@@ -3747,8 +3752,11 @@ void Optimizer<dim>::computeSystemEnergy(std::vector<double>& sysE,
     std::vector<Eigen::Matrix<double, 1, dim>>& sysM,
     std::vector<Eigen::Matrix<double, 1, dim>>& sysL)
 {
+    const auto* isotropicEnergy = dynamic_cast<const IsotropicEnergy<dim>*>(energyTerms[0]);
+    assert(isotropicEnergy && "system energy decomposition requires isotropic energy");
+
     Eigen::VectorXd energyValPerElem;
-    energyTerms[0]->getEnergyValPerElemBySVD(result, true, svd, F, energyValPerElem, false);
+    isotropicEnergy->getEnergyValPerElemBySVD(result, true, svd, F, energyValPerElem, false);
 
     sysE.resize(compVAccSize.size());
     sysM.resize(compVAccSize.size());

@@ -1,0 +1,3 @@
+output/cube-cube_null_NH_BE_interiorPoint_20260326171133/ 2.162000 0.000000
+output/cube-cube_null_NH_NM_interiorPoint_20260326171730/ 2.995000 0.000000
+output/cube-cube_null_NH_NM_interiorPoint_20260326171806/ 2.712000 0.000000

@@ -1,7 +1,7 @@
 # 第 2 课：连续介质力学基础——变形、应变与应力
 
 > **所属部分**：第一部分 · 问题定义与连续介质力学基础
-> **关键文件**：`src/Energy/Energy.hpp`, `src/Energy/Energy.cpp`, `src/Utils/AutoFlipSVD.hpp`
+> **关键文件**：`src/Energy/Energy.hpp`, `src/Energy/IsotropicEnergy.hpp`, `src/Energy/IsotropicEnergy.cpp`, `src/Utils/AutoFlipSVD.hpp`
 > **论文对应**：Section 2 (Contact Model) 的前置力学背景
 > **补充阅读**：Sifakis & Barbic, "FEM Simulation of 3D Deformable Solids" (SIGGRAPH Course Notes)
 
@@ -1352,31 +1352,41 @@ $$
 #### 类层次结构
 
 ```
-Energy<dim>  (抽象基类，Energy.hpp)
+Energy<dim>  (通用抽象基类，Energy.hpp)
  │
- │  定义完整的计算框架（Template Method 模式）：
- │  ├── computeEnergyValBySVD()  →  计算 E = Σ Ψᵢ · Vᵢ
- │  ├── computeGradientByPK()    →  计算 ∂E/∂x（内力）
- │  └── computeHessianByPK()     →  计算 ∂²E/∂x²（刚度矩阵）
+ │  定义真正通用的顶层接口：
+ │  ├── computeEnergyVal()   →  全局能量
+ │  ├── computeGradient()    →  全局梯度
+ │  ├── computeHessian()     →  全局 Hessian
+ │  └── checkGradient()/checkHessian() → 通用有限差分验证
  │
- │  子类只需实现 4 个"小"函数：
- │  ├── compute_E()              →  Ψ(σ₁,σ₂,σ₃)
- │  ├── compute_dE_div_dsigma()  →  ∂Ψ/∂σ              (§1.6 Step 1)
- │  ├── compute_d2E_div_dsigma2()→  ∂²Ψ/∂σ²             (§1.6 Step 4)
- │  └── compute_dE_div_dF()      →  P = ∂Ψ/∂F           (§1.6 Step 2)
- │
- ├── NeoHookeanEnergy<dim>       (NeoHookeanEnergy.cpp)
- └── FixedCoRotEnergy<dim>       (FixedCoRotEnergy.cpp)
+ └── IsotropicEnergy<dim>  (各向同性谱材料基类，IsotropicEnergy.hpp)
+    │
+    │  定义完整的谱材料计算框架（Template Method 模式）：
+    │  ├── computeEnergyValBySVD()  →  计算 E = Σ Ψᵢ · Vᵢ
+    │  ├── computeGradientByPK()    →  计算 ∂E/∂x（内力）
+    │  ├── computeHessianByPK()     →  计算 ∂²E/∂x²（刚度矩阵）
+    │  ├── compute_dE_div_dF()      →  默认用 U diag(dE/dσ) Vᵀ 得到 P
+    │  └── compute_dP_div_dF()      →  统一 A+B 分解
+    │
+    │  具体材料子类只需实现 4 个"小"函数：
+    │  ├── compute_E()              →  Ψ(σ₁,σ₂,σ₃)
+    │  ├── compute_dE_div_dsigma()  →  ∂Ψ/∂σ              (§1.6 Step 1)
+    │  ├── compute_d2E_div_dsigma2()→  ∂²Ψ/∂σ²             (§1.6 Step 4)
+    │  └── compute_BLeftCoef()      →  B 块材料系数
+    │
+    ├── NeoHookeanEnergy<dim>       (NeoHookeanEnergy.cpp)
+    └── FixedCoRotEnergy<dim>       (FixedCoRotEnergy.cpp)
 ```
 
-**设计要点**：基类负责"从顶点到全局能量/梯度/Hessian"的链式法则框架，子类只在**奇异值空间**中工作。这是经典的**模板方法模式**（Template Method），使得添加新材料模型只需实现 4 个函数。
+**设计要点**：现在是 `Energy` 负责“通用能量接口”，`IsotropicEnergy` 负责“各向同性谱材料的 SVD 链路”。因此子类真正只在**奇异值空间**中工作；$\mathbf{P}=\partial\Psi/\partial\mathbf{F}$ 已经不再需要每个材料自己重复实现。
 
 #### 计算管线与代码函数对应
 
 ```
 顶点位置 x
     │
-    ↓  构建 Ds，计算 F = Ds·Dm⁻¹    ──→  Energy.cpp:346-353
+    ↓  构建 Ds，计算 F = Ds·Dm⁻¹    ──→  IglUtils::computeDeformationGradient()
     │
 变形梯度 F
     │
@@ -1387,14 +1397,14 @@ Energy<dim>  (抽象基类，Energy.hpp)
     ├─→ Ψ(σ)                        ──→  子类::compute_E()
     │
     ├─→ ∂Ψ/∂σ → P → ∂E/∂x          ──→  子类::compute_dE_div_dsigma()
-    │                                      子类::compute_dE_div_dF()
+    │                                      IsotropicEnergy::compute_dE_div_dF()
     │                                      IglUtils::dF_div_dx_mult()
-    │                                      Energy::computeGradientByPK() [装配]
+    │                                      IsotropicEnergy::computeGradientByPK() [装配]
     │
     └─→ ∂²Ψ/∂σ² → ∂P/∂F → ∂²E/∂x² ──→  子类::compute_d2E_div_dsigma2()
-                                           Energy::compute_dP_div_dF()
+                                           IsotropicEnergy::compute_dP_div_dF()
                                            IglUtils::dF_div_dx_mult() ×2
-                                           Energy::computeHessianByPK() [装配]
+                                           IsotropicEnergy::computeHessianByPK() [装配]
 ```
 
 #### 关键数据结构（`Mesh<dim>`）
@@ -1492,7 +1502,7 @@ $$
 
 这条链路封装成了统一接口。
 
-#### 子类需实现的接口
+#### `IsotropicEnergy` 要求子类提供的谱接口
 
 ```cpp
 virtual void compute_E(const Vector<dim>& singularValues,
@@ -1507,10 +1517,9 @@ virtual void compute_d2E_div_dsigma2(const Vector<dim>& singularValues,
     double u, double lambda, Matrix<dim,dim>& d2E_div_dsigma2) const;
     // ∂²Ψ/∂σ² — 二阶导
 
-virtual void compute_dE_div_dF(const Matrix<dim,dim>& F,
-    const AutoFlipSVD<...>& svd,
-    double u, double lambda, Matrix<dim,dim>& dE_div_dF) const;
-    // P = ∂Ψ/∂F — PK1 应力
+virtual void compute_BLeftCoef(const Vector<dim>& singularValues,
+    double u, double lambda, Vector<dim*(dim - 1)/2>& BLeftCoef) const;
+    // B 块材料系数
 ```
 
 #### 子类接口和公式的逐项对应
@@ -1522,7 +1531,7 @@ virtual void compute_dE_div_dF(const Matrix<dim,dim>& F,
 | `compute_E(singularValues, u, lambda, E)` | 能量密度 | 标量 | $\Psi(\mathbf{F}) = \hat{\Psi}(\boldsymbol{\sigma})$ |
 | `compute_dE_div_dsigma(...)` | 奇异值空间一阶导 | 3 维向量 | $\frac{\partial \hat{\Psi}}{\partial \boldsymbol{\sigma}} = \left(\frac{\partial \hat{\Psi}}{\partial \sigma_1}, \frac{\partial \hat{\Psi}}{\partial \sigma_2}, \frac{\partial \hat{\Psi}}{\partial \sigma_3}\right)^T$ |
 | `compute_d2E_div_dsigma2(...)` | 奇异值空间二阶导 | $3\times 3$ 矩阵 | $\frac{\partial^2 \hat{\Psi}}{\partial \boldsymbol{\sigma}^2}$ |
-| `compute_dE_div_dF(F, svd, ...)` | 变形梯度空间一阶导 | $3\times 3$ 矩阵 | $\mathbf{P} = \frac{\partial \Psi}{\partial \mathbf{F}}$ |
+| `IsotropicEnergy::compute_dE_div_dF(F, svd, ...)` | 变形梯度空间一阶导 | $3\times 3$ 矩阵 | $\mathbf{P} = \frac{\partial \Psi}{\partial \mathbf{F}}$ |
 
 这里最容易混淆的是：`compute_E` 和基类的 `computeEnergyVal` 并不是一回事。
 
@@ -1548,7 +1557,7 @@ $$
 
 负责把所有单元密度乘上参考体积 $V_e$、乘上统一系数 `coef`，再求和成**全局总能量**。
 
-同理，`compute_dE_div_dF` 里的 `E` 也不是“总能量”的意思，而是历史命名里的 energy density；它返回的是
+同理，`IsotropicEnergy::compute_dE_div_dF` 里的 `E` 也不是“总能量”的意思，而是历史命名里的 energy density；它返回的是
 
 $$
 \mathbf{P}
@@ -1586,12 +1595,12 @@ $$
 
 所以这段接口的职责分工可以一句话概括：
 
-- 子类负责“材料定律”本身：$\Psi$、$\partial\Psi/\partial\boldsymbol{\sigma}$、$\partial^2\Psi/\partial\boldsymbol{\sigma}^2$、$\partial\Psi/\partial\mathbf{F}$
-- 基类负责“把材料定律嵌回有限元和全局自由度”：乘体积、乘系数、做链式法则、做装配
+- 子类负责“材料定律”本身：$\Psi$、$\partial\Psi/\partial\boldsymbol{\sigma}$、$\partial^2\Psi/\partial\boldsymbol{\sigma}^2$、B 块材料系数
+- `IsotropicEnergy` 负责把这些谱导数旋回到 $\mathbf{F}$ 空间，再嵌回有限元和全局自由度：乘体积、乘系数、做链式法则、做装配
 
 ### 2.2 变形梯度的计算（对应 §1.2）
 
-**代码位置**：`Energy.cpp:346-353`
+**代码位置**：`IglUtils::computeDeformationGradient()`
 
 ```cpp
 const Matrix<double, dim, dim>& A = data.restTriInv[elemI];  // A = D_m^{-1}
@@ -1818,7 +1827,7 @@ if (V.determinant() < 0) { V.col(1) *= -1; sigma[1] *= -1; }
 
 #### Step 1: $\partial\Psi/\partial\sigma$（子类实现）
 
-以 Fixed Corotational 为例（`FixedCoRotEnergy.cpp:72`）：
+以 Fixed Corotational 为例（`FixedCoRotEnergy.cpp`）：
 
 先写材料能量本身：
 
@@ -1923,15 +1932,29 @@ $$
 
 #### Step 2: $\mathbf{P} = \partial\Psi/\partial\mathbf{F}$（子类实现）
 
-**代码位置**：子类的 `compute_dE_div_dF()`
+**代码位置**：[`IsotropicEnergy.cpp`](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L349) 的默认实现
 
-**路径 A**——通过 SVD（§1.6 Step 2 的公式 $\mathbf{P} = \mathbf{U}\,\text{diag}(\partial\Psi/\partial\sigma)\,\mathbf{V}^T$）：
+当前代码统一采用谱函数公式
 
-Fixed Corotational 等模型使用此路径。
+$$
+\boxed{
+\mathbf{P}
+=
+\frac{\partial \Psi}{\partial \mathbf{F}}
+=
+\mathbf{U}\,\operatorname{diag}\!\left(\frac{\partial \Psi}{\partial \boldsymbol{\sigma}}\right)\mathbf{V}^T
+}
+$$
 
-**路径 B**——直接用 $\mathbf{F}$ 计算（Neo-Hookean，`NeoHookeanEnergy.cpp:152`）：
+也就是说，子类只给出
 
-先回忆 Neo-Hookean 的能量密度：
+$$
+\frac{\partial \Psi}{\partial \boldsymbol{\sigma}},
+$$
+
+`IsotropicEnergy` 就负责把它旋回到 $\mathbf{F}$ 空间。
+
+以 Neo-Hookean 为例，先回忆能量密度：
 
 $$
 \Psi(\mathbf{F})
@@ -1975,47 +1998,44 @@ $$
 \texttt{J} = \det \mathbf{F}.
 $$
 
-所以代码
-
-```cpp
-// §1.4 + §1.6: P = μ(F - F^{-T}) + λ·ln(J)·F^{-T}
-dE_div_dF = u * (F - FInvT) + lambda * std::log(J) * FInvT;
-```
-
-就是在逐字实现
+现在代码虽然不再直接手写这个闭式，但把
 
 $$
-\texttt{dE\_div\_dF}
+\frac{\partial \Psi}{\partial \sigma_i}
+=
+\mu\left(\sigma_i - \frac{1}{\sigma_i}\right)
++ \lambda \frac{\ln J}{\sigma_i}
+$$
+
+代回
+
+$$
+\mathbf{P}=\mathbf{U}\,\operatorname{diag}\!\left(\frac{\partial\Psi}{\partial \boldsymbol{\sigma}}\right)\mathbf{V}^T
+$$
+
+之后，仍然会恢复成同一个结果：
+
+$$
+\mathbf{P}
 =
 \mu(\mathbf{F} - \mathbf{F}^{-T})
 + \lambda \ln(\det \mathbf{F})\,\mathbf{F}^{-T}.
 $$
 
-| 代码 | §1.6 Step 2 公式 |
-|------|-------------------|
-| `u` | $\mu$ |
-| `lambda` | $\lambda$ |
-| `F` | $\mathbf{F}$ |
-| `FInvT` | $\mathbf{F}^{-T}$ |
-| `J = det(F)` | $J = \det\mathbf{F}$ |
-
 #### Step 3: $\mathbf{P} \to \partial E/\partial\mathbf{x}$
 
-**调用方**（`Energy.cpp:339-365`）：
+**调用方**（`IsotropicEnergy::computeGradientByPK()`）：
 
 ```cpp
 const Matrix<double, dim, dim>& A = data.restTriInv[elemI];  // A = D_m^{-1}
 
-// 计算 P
 Matrix<double, dim, dim> P;
 compute_dE_div_dF(F, svd, data.u[elemI], data.lambda[elemI], P);
 
-// 乘以体积权重
-const double w = coef * data.triArea[elemI];  // w = 系数 × 参考体积 V_e
-P *= w;                                        // 现在 P = V_e · P
+const double w = coef * data.triArea[elemI];
+P *= w;
 
-// 通过链式法则转换到顶点空间
-IglUtils::dF_div_dx_mult(P, A, gradient);      // gradient = 12×1 向量
+IglUtils::dF_div_dx_mult(P, A, gradient);
 ```
 
 这一步背后的单元能量写法是
@@ -2187,7 +2207,7 @@ $$
 
 #### 全局装配（对应 §1.6 Step 3 末尾）
 
-**代码位置**：`Energy::computeGradientByPK()`（`Energy.cpp:245-289`）
+**代码位置**：`IsotropicEnergy::computeGradientByPK()`（[IsotropicEnergy.cpp](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L130)）
 
 分两个阶段：
 
@@ -2269,7 +2289,7 @@ pair 中两个 int：`(triI, localIdx)` = **(哪个四面体, 在那个四面体
 
 #### $\partial\mathbf{P}/\partial\mathbf{F}$：A+B 分解到底算的是什么
 
-这一段对应的是 `Energy<dim>::compute_dP_div_dF()`。它输出的不是单元对顶点的 Hessian，而是先构造 **$\mathbf{F}$ 空间里的材料 Hessian**：
+这一段对应的是 `IsotropicEnergy<dim>::compute_dP_div_dF()`。它输出的不是单元对顶点的 Hessian，而是先构造 **$\mathbf{F}$ 空间里的材料 Hessian**：
 
 $$
 \mathbf{K}_F
@@ -2294,7 +2314,7 @@ $$
 
 #### A+B 分解的代码实现
 
-**关键代码**（`Energy.cpp` `compute_dP_div_dF()` 方法）：
+**关键代码**（[`IsotropicEnergy.cpp`](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L362) `compute_dP_div_dF()` 方法）：
 
 **Step 1：计算 A 部分并做 SPD 投影**：
 
@@ -2523,7 +2543,7 @@ $$
 
 ### 2.6 有限差分验证
 
-**代码位置**：`Energy::checkGradient()`（`Energy.cpp:85-131`）
+**代码位置**：`Energy::checkGradient()`
 
 ```cpp
 for (int vI = 0; vI < data.V.rows(); vI++) {
@@ -2598,7 +2618,7 @@ $$x^{t+1} = \arg\min_x E(x, x^t, v^t), \quad x^\tau \in \mathcal{A} \quad \text{
 
 2. **验证旋转不变性**：如果对上题的当前构型施加一个 90° 旋转，$\mathbf{F}$ 如何变化？$\mathbf{C} = \mathbf{F}^T\mathbf{F}$ 如何变化？验证 $\mathbf{C}$ 是旋转不变的。
 
-3. **阅读代码**：在 `Energy.cpp` 的 `getEnergyValPerElemBySVD`（第 194–230 行）中，找到以下对应关系：
+3. **阅读代码**：在 [`IsotropicEnergy.cpp`](/Users/jinceyang/Desktop/codebase/IPC/src/Energy/IsotropicEnergy.cpp#L82) 的 `getEnergyValPerElemBySVD` 中，找到以下对应关系：
    - 哪行代码构建了 $\mathbf{D}_s$？
    - 哪行代码计算了 $\mathbf{F} = \mathbf{D}_s \cdot \mathbf{D}_m^{-1}$？
    - `data.triArea[triI]` 对应公式中的什么量？
