@@ -1325,6 +1325,29 @@ $$
 
 2. 这也解释了课程为什么要分几讲来讲。第 8 讲只负责把 barrier 本体讲明白，第 9 讲和后面 parallel EE 相关内容才会继续处理“距离函数自身的非光滑性”。
 
+### 3.6 结构化提取补充：Figure 3 与 Eq. (6)
+
+`paper.extract/document.md` 给出的 Eq. (6) 干净版就是
+
+$$
+b(d,\hat{d})
+=
+\begin{cases}
+-(d-\hat{d})^2 \ln(d/\hat{d}), & 0<d<\hat{d},\\
+0, & d\ge \hat{d}.
+\end{cases}
+$$
+
+![Figure 3：Smoothly clamped barriers](paper.extract/assets/paper/auto/images/0d826bc806075d85f1fe1a35cf6e53b77177509f64e7ff858d5a541515e61b49.jpg)
+
+Figure 3 左边把不同连续阶数的 clamped barrier 画在一起，右边则强调：当 $\hat{d}$ 继续减小时，这个 $C^2$ barrier 会越来越接近“零外支持、近接触急剧上升”的理想不连续障碍。
+
+从课程角度看，这张图把第 8 讲最核心的 tradeoff 画得很清楚：
+
+1. 连续性太低，Newton 不好用。
+2. 连续性继续往更高阶推，可以做到，但会增加实现和导数代价。
+3. IPC 选 $C^2$，是因为它正好足够支撑 Hessian 级 Newton，又不把 barrier 本身做得过度复杂。
+
 ---
 
 ## 四、课后练习

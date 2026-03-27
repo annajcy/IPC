@@ -1366,3 +1366,41 @@ $$
    x\in\mathbb{R}^{3n}.
    $$
    不要求写完整装配公式，但要清楚说明“有限维化”是在哪一步发生的。
+
+## 14. 与 IPC 论文主线的连接
+
+如果把这份讲义和 `paper.extract/document.md` 对照起来，你会发现 IPC 论文一开头就默认站在这份笔记的终点上说话。
+
+论文在 Section 2 直接写
+
+$$
+E(x,x^t,v^t)
+=
+\frac{1}{2}(x-\hat{x})^T M (x-\hat{x})
+- h^2 x^T f_d
++ h^2 \Psi(x),
+$$
+
+这行式子背后隐含了三件已经做完的事：
+
+1. 连续体动量平衡已经被写成弱形式，所以导数可以从应力那边转移到测试函数和形函数上。
+2. 空间离散已经完成，因此未知量不再是连续场 $x(X,t)$，而是节点向量 $x\in\mathbb{R}^{3n}$。
+3. 质量矩阵 $M$、内力和总弹性能 $\Psi(x)$ 都已经由单元装配得到。
+
+所以从这份笔记到 IPC 主文的真正过渡链条是
+
+$$
+\text{strong form}
+\to
+\text{weak form}
+\to
+\text{shape-function discretization}
+\to
+M,\ \Psi(x),\ f_{\mathrm{int}}(x)
+\to
+\text{incremental potential}
+\to
+\text{barrier-augmented IP}.
+$$
+
+这也解释了课程结构里为什么要把这份 note 单独拉出来：如果没有这一步，你在读 `lecture04.md` 到 `lecture05.md` 时会觉得论文突然“凭空出现了” $M$、$\Psi(x)$ 和 $x\in\mathbb{R}^{3n}$；而实际上它们都只是把弱形式做完有限维化之后的自然结果。

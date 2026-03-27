@@ -616,6 +616,21 @@ IPC 论文的核心贡献在接触处理，材料模型是"插口"而非创新�
 
 > **阅读建议**：在论文 PDF 中搜索 "Neo-Hookean"、"Young's modulus"、"Poisson" 可以快速定位到具体的参数设置。Section 7 的每个子实验通常在开头说明材料参数。
 
+### 3.3 结构化提取补充：论文默认材料与 Figure 1 的材料语境
+
+`paper.extract/document.md` 在实验部分有一句很重要但容易被忽略的话：论文大多数例子默认使用 non-inverting Neo-Hookean elasticity，并以 implicit Euler 作为默认时间推进。也就是说，作者的默认组合不是“任意材料 + 任意求解器”，而是：
+
+$$
+\text{non-inverting Neo-Hookean} + \text{implicit Euler} + \text{IPC barrier solver}.
+$$
+
+这对本讲有两个补充价值：
+
+1. 论文为什么更频繁展示 Neo-Hookean，而不是 fixed corotational：因为前者本身带有对 $J \to 0^+$ 的强体积排斥，更自然地和 IPC 的“不允许反转、不允许穿透”哲学站在一起。
+2. 首页 Figure 1 那种极端 squeeze-out 场景之所以能成立，不只是接触算法强，还因为材料模型本身已经在防止体单元塌缩。
+
+所以第 3 讲学材料，不是“背景知识”；它直接决定了后面第 9 到第 11 讲里 Newton 系统的条件数、线搜索过滤是否需要 inversion-aware 分支，以及最后 Figure 1 / Figure 4 这类压力测试能否稳定跑完。
+
 ---
 
 ## 四、课后练习

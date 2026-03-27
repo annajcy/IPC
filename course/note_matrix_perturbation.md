@@ -3372,3 +3372,38 @@ $$
 4. 为什么 `legacy / gop / kron` 是在 A+B 之后才出现的
 
 如果这四个问题你已经能说清楚，那么 A+B 分解就已经不再是“一个奇怪的代码技巧”，而是一个很自然的矩阵扰动分解。
+
+## 9. 与 IPC 论文主线的连接
+
+如果把这份专题笔记放回 IPC 论文主线，它真正支撑的是“为什么每个单元的弹性 Hessian 可以先在局部谱空间里处理，再稳定地装到全局 Newton 系统里”。
+
+`paper.extract/document.md` 在 Section 4.3 有一句很关键的话：论文沿用了 Teran et al. 的做法，对 per-element elasticity Hessian 先做 PSD 投影，再进行全局装配。要想读懂这句话，至少要分清本笔记里反复强调的四层对象：
+
+1. 谱空间的一阶量：$\partial \Psi / \partial \sigma$。
+2. 谱空间的二阶量：A 块、B 块，以及它们拼成的 $M$。
+3. 旋回到 $F$ 空间后的 Hessian：`wdP_div_dF` 这一类对象。
+4. 再通过几何链式法则落到节点位置 $x$ 上的单元刚度块。
+
+于是 IPC 论文里那句看似轻描淡写的“project per-element elasticity Hessians to PSD”，背后真正的对象流其实是
+
+$$
+\frac{\partial^2 \Psi}{\partial \sigma^2}
+\;\to\;
+A+B
+\;\to\;
+\frac{\partial\,\mathrm{vec}(P)}{\partial\,\mathrm{vec}(F)}
+\;\to\;
+\frac{\partial^2 \Psi}{\partial x^2}\Big|_{\text{element}}
+\;\to\;
+\text{PSD projection}
+\;\to\;
+\text{global assembly}.
+$$
+
+从课程依赖关系上看，这份笔记正好位于：
+
+1. `note_weak_form_from_zero.md` 之后，因为你得先知道连续体和 FEM 离散从哪里来。
+2. `lecture02.md` 到 `lecture04.md` 之后，因为你得已经认识 $F$、$\Psi$、$P$、四面体装配。
+3. `lecture09.md` 之前，因为到了 projected Newton 那一讲，论文已经默认你接受“局部 Hessian 可先修正再装配”这一整套思路。
+
+所以它不是一份独立数学附录，而是把“材料模型的二阶信息”接到 IPC 求解器核心的一座桥。

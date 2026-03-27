@@ -274,6 +274,19 @@ IPC 的局部支撑意味着：
 - 包含自碰撞（软体自身折叠）
 - 包含共维接触（薄管道壁）
 
+### 2.4 结构化提取补充：Figure 1 与整门课主线
+
+![Figure 1：Squeeze out stress test](paper.extract/assets/paper/auto/images/b8002639398e9a38ab7e5182a74fa261ee9fc4e9b0b24ce4bb4c09675ced9f39.jpg)
+
+这张图直接来自 `paper.extract/document.md` 对论文 Figure 1 的结构化提取。原文 caption 的关键信息是：一块板把多件复杂软体模型挤进一根薄的共维管道，穿过之后它们还能重新分离。
+
+把它放回课程主线，这张图其实同时暴露了后面所有 lecture 的问题来源：
+
+1. 第 5 讲的时间离散必须允许大步长，否则这种长时程压缩过程根本跑不动。
+2. 第 6 讲的 admissible trajectory 与 CCD 是必要的，否则“进入细管前后都合法，中间却穿透”的情况会直接发生。
+3. 第 7 到第 9 讲的 barrier 与 projected Newton 必须同时处理极强接触和强非线性，否则狭窄通道内的大量近接触会让求解器失稳。
+4. 第 10 到第 12 讲的线搜索、约束集更新、组合距离与近平行 edge-edge 处理，都是这类高接触密度场景下真正会被频繁触发的机制。
+
 ---
 
 ## 三、代码实践

@@ -2890,6 +2890,46 @@ $$
 
 这也是为什么想读懂 IPC 论文，必须先把本讲和前两讲吃透。
 
+### 3.4 结构化提取补充：Eq. (5) 里的 $M$ 和 $\Psi(x)$ 从哪里来
+
+`paper.extract/document.md` 在 Section 4.1 给出 barrier-augmented IP 时，直接把
+
+$$
+B_t(x)=E(x,x^t,v^t)+\kappa\sum_{k\in C} b(d_k(x))
+$$
+
+写成了一个“看起来已经完全离散”的目标。论文正文没有回头解释的是：这里的每个量都建立在本讲的有限元离散之上。
+
+更明确地说，
+
+$$
+\Psi(x)=\sum_{e=1}^{N_{\mathrm{tet}}} V_e \,\psi(F_e(x)),
+\qquad
+F_e(x)=D_s(x)D_m^{-1},
+$$
+
+而
+
+$$
+M=\text{assemble}\big(M_e(\rho,V_e)\big).
+$$
+
+所以从连续体到 IPC 目标函数，真正的对象流是：
+
+$$
+\text{weak form}
+\;\to\;
+\text{tet FEM discretization}
+\;\to\;
+M,\ \Psi(x)
+\;\to\;
+E(x,x^t,v^t)
+\;\to\;
+B_t(x).
+$$
+
+这也是为什么第 4 讲虽然表面上还没碰接触，却已经把后面所有 barrier、Newton、line search 里的“体内弹性那一半”全部准备好了。
+
 ---
 
 ## 四、课后练习

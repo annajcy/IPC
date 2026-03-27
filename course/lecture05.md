@@ -1227,6 +1227,39 @@ $$
 2. 这一段是第 5 讲和第 6 讲的分界线：第 5 讲负责解释为什么有一个 IP；第 6 讲负责解释 barrier 用的距离函数 $d_k(x)$。
 3. `Optimizer::computeEnergyVal()` 中 `solveIP` 分支正是在实现这个增强后的总势能。
 
+### 3.4 结构化提取补充：Eq. (1) 与 Eq. (2) 的 paper 记号
+
+根据 `paper.extract/document.md`，Section 2 的两条核心式子可以更接近论文记号地写成：
+
+$$
+E(x,x^t,v^t)
+=
+\frac{1}{2}(x-\hat{x})^T M (x-\hat{x})
+- h^2 x^T f_d
++ h^2 \Psi(x),
+\qquad
+\hat{x}=x^t+h v^t+h^2 M^{-1}f_e,
+$$
+
+以及
+
+$$
+x^{t+1}
+=
+\arg\min_x E(x,x^t,v^t),
+\qquad
+x^\tau\in A.
+$$
+
+这里最值得补的一句是：论文把 contact time step 先写成“约束下的 IP 最小化”，然后才在 Section 4.1 改写成 barrier 版本。也就是说，IPC 的出发点并不是“凭空发明一个新能量”，而是先承认真实问题就是
+
+$$
+\min E
+\quad \text{subject to admissible trajectories},
+$$
+
+再设计一个数值上可解的替身去逼近它。
+
 ---
 
 ## 四、课后练习

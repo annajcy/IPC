@@ -2388,6 +2388,26 @@ $$
 
 3. Eq. (5) 不是凭空发明出来的新能量，而是对 Eq. (4) 的一种特定数值近似。只有把这层“近似关系”看明白，后面再看 Newton、line search、friction 才不会散。
 
+### 3.4 结构化提取补充：Eq. (5) 的 paper 原文形态
+
+`paper.extract/document.md` 里 Section 4.1 的 Eq. (5) 可以整理成下面这版更干净的写法：
+
+$$
+B_t(x)
+=
+E(x,x^t,v^t)
++ \kappa \sum_{k\in C} b(d_k(x)).
+$$
+
+接着论文马上补了一句很关键的话：如果直接对所有 $O(|\mathcal{T}|^2)$ primitive pair 都算 barrier，代价会过高；因此需要设计“远处严格为零”的 local barrier，这样后续才能合法地只计算近接触集合。
+
+也就是说，Eq. (5) 后面隐藏着两层要求：
+
+1. 数学上，它必须仍然像 barrier，一旦接近碰撞就急剧抬升。
+2. 计算上，它必须是 local support，否则约束集裁剪没有理论基础。
+
+这两层要求结合起来，才会自然通向第 8 讲的 smoothly clamped barrier 与第 11 讲的 constraint culling。
+
 ---
 
 ## 四、课后练习
